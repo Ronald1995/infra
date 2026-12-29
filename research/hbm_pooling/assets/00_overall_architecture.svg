@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" role="img" aria-label="Full-Stack HBM KV Cache Pooling Architecture">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #f8fafc;
+      --sub: #ffffff;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --blue: #2563eb;
+      --green: #059669;
+      --amber: #d97706;
+      --purple: #7c3aed;
+      --rose: #e11d48;
+      --cyan: #0891b2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --card: #161b22;
+        --sub: #0d1117;
+        --border: #30363d;
+        --fg: #e6edf3;
+        --muted: #8b949e;
+        --blue: #58a6ff;
+        --green: #3fb950;
+        --amber: #d29922;
+        --purple: #a371f7;
+        --rose: #f85149;
+        --cyan: #39c5cf;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); }
+    .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    @keyframes pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.2s linear infinite; }
+    .dash-slow { stroke-dasharray: 6 6; animation: flow 1.8s linear infinite; }
+    .pulse { animation: pulse 2.6s ease-in-out infinite; }
+  </style>
+  <defs>
+    <marker id="a-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--blue)"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--amber)"/></marker>
+    <marker id="a-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--purple)"/></marker>
+    <marker id="a-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--cyan)"/></marker>
+  </defs>
+
+  <rect width="960" height="430" rx="12" class="bg" />
+  <text x="20" y="30" class="title">全栈 HBM KV Cache 池化架构全景（三仓协同 · 32 → 64 → 1024 卡超节点）</text>
+  <text x="20" y="48" class="muted">vllm-router（智能路由提示） + vLLM V1 Core（原生 BlockPool/WAKEUP 钩子） + vLLM-Ascend peer_l1（Exclusive/Session/Decode Lending/HiSparse/分片容错）</text>
+
+  <!-- Layer 1: Router -->
+  <rect x="20" y="64" width="920" height="62" rx="10" class="card" />
+  <rect x="20" y="64" width="6" height="62" rx="3" fill="var(--blue)" />
+  <text x="38" y="86" class="h2">① 流量入口层：vllm-router（Rust / PyO3）</text>
+  <rect x="330" y="74" width="142" height="40" rx="6" class="sub" stroke="var(--blue)" />
+  <text x="401" y="91" text-anchor="middle" class="lbl" fill="var(--blue)">Local Prefix Keying</text>
+  <text x="401" y="106" text-anchor="middle" class="muted">0 /render · miss=0%</text>
+  <rect x="484" y="74" width="146" height="40" rx="6" class="sub" stroke="var(--blue)" />
+  <text x="557" y="91" text-anchor="middle" class="lbl" fill="var(--blue)">Prefix-Home / Cell</text>
+  <text x="557" y="106" text-anchor="middle" class="muted">两级 Rendezvous 亲和</text>
+  <rect x="642" y="74" width="146" height="40" rx="6" class="sub" stroke="var(--green)" />
+  <text x="715" y="91" text-anchor="middle" class="lbl" fill="var(--green)">X-Peer-L1-Hint</text>
+  <text x="715" y="106" text-anchor="middle" class="muted">拥塞卸载单播提示</text>
+  <rect x="800" y="74" width="128" height="40" rx="6" class="sub" stroke="var(--purple)" />
+  <text x="864" y="91" text-anchor="middle" class="lbl" fill="var(--purple)">PD / Regular</text>
+  <text x="864" y="106" text-anchor="middle" class="muted">cache_aware &amp; kv_aware</text>
+
+  <!-- Layer 2 Left: Prefill Cluster -->
+  <rect x="20" y="156" width="446" height="170" rx="10" class="card" />
+  <rect x="20" y="156" width="6" height="170" rx="3" fill="var(--green)" />
+  <text x="38" y="178" class="h2">② Prefill 池化集群（P0..Pn · TP1/PCP8 · HBM 共享池）</text>
+
+  <rect x="36" y="190" width="196" height="58" rx="7" class="sub" stroke="var(--green)" />
+  <text x="46" y="209" class="lbl">P0..Pk HBM Peer-L1 共享池</text>
+  <text x="46" y="225" class="muted">Hint-First 单播 (100%跳扇出)</text>
+  <text x="46" y="240" class="muted">HCCS/RoCE 直读 · PeerQuarantine</text>
+
+  <rect x="244" y="190" width="208" height="58" rx="7" class="sub" stroke="var(--purple)" />
+  <text x="254" y="209" class="lbl">SessionRetention + Exclusive</text>
+  <text x="254" y="225" class="muted">6级压力驱逐 (冷扫先于活跃多轮)</text>
+  <text x="254" y="240" class="muted">Lazy Last-Copy Writeback</text>
+
+  <rect x="36" y="258" width="196" height="56" rx="7" class="sub" stroke="var(--cyan)" />
+  <text x="46" y="277" class="lbl">_StageSlot 融合 Triton 解包</text>
+  <text x="46" y="293" class="muted">异构混合 KV / HiSparse → PCP8 目标布局</text>
+  <text x="46" y="307" class="muted">4子页 Summary 去重 (-75% GET)</text>
+
+  <rect x="244" y="258" width="208" height="56" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="254" y="277" class="lbl">ShardedDirectory + Placement</text>
+  <text x="254" y="293" class="muted">4–8分片一致性哈希 · 单分片容错</text>
+  <text x="254" y="307" class="muted">O(1) 剪枝 (128→0 RPC)</text>
+
+  <!-- Layer 2 Right: Decode Cluster -->
+  <rect x="494" y="156" width="446" height="170" rx="10" class="card" />
+  <rect x="494" y="156" width="6" height="170" rx="3" fill="var(--cyan)" />
+  <text x="512" y="178" class="h2">③ Decode 弹性借出集群（D0..Dm · TP4/PCP1 · HiSparse）</text>
+
+  <rect x="510" y="190" width="202" height="58" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="520" y="209" class="lbl">Tier 0: Decode NPU HBM</text>
+  <text x="520" y="225" class="muted">device_gate (ITL EWMA 滞回护航)</text>
+  <text x="520" y="240" class="muted">WAKEUP &lt;1ms 按需 Pin (0 预占)</text>
+
+  <rect x="724" y="190" width="202" height="58" rx="7" class="sub" stroke="var(--green)" />
+  <text x="734" y="209" class="lbl" fill="var(--green)">Tier 1: HiSparse Host DRAM</text>
+  <text x="734" y="225" class="muted">135–160 GiB/机 · host_gate 常开</text>
+  <text x="734" y="240" class="muted">复用注册(0 ACL) · 写屏障 ✓</text>
+
+  <rect x="510" y="258" width="416" height="56" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="520" y="277" class="lbl">DecodeTierAdapter（零耦合 DIP） + DecodeEvictionOffloader（四重过滤）</text>
+  <text x="520" y="293" class="muted">HBM→Host 溢出 0 PUT · 仅 Host 临驱逐下沉 dl2:（local_compute &amp; !P副本 &amp; 活跃会话 &amp; MC&lt;84%）</text>
+  <text x="520" y="307" class="muted">DecodeL2Registry 双向引用计数：session_ended 归零即删 · 跳过 Sticky Hot / TailRing</text>
+
+  <!-- Layer 3: Mooncake L2 Unified Pool -->
+  <rect x="20" y="352" width="920" height="62" rx="10" class="card" />
+  <rect x="20" y="352" width="6" height="62" rx="3" fill="var(--amber)" />
+  <text x="38" y="374" class="h2">④ 共享 CPU DRAM 兜底层：Mooncake L2（统一三层水位：0.78/0.65 无损去重 GC → 0.84 D停写 → 0.88/0.90 兜底）</text>
+  <text x="38" y="395" class="muted">Prefill Exclusive 唯一淘汰块 + Decode dl2: 备份块（与 Decode 活性解耦，Decode 宕机/淘汰后 Prefill 仍可直查 dl2: 恢复） · 实测 CPU DRAM -50% ~ -100%，盲删 → 0</text>
+
+  <!-- Animated Arrows -->
+  <!-- Router -> Prefill (X-Peer-L1-Hint) -->
+  <path d="M 350 126 L 350 154" stroke="var(--blue)" stroke-width="2.4" class="dash" marker-end="url(#a-blue)" />
+  <text x="360" y="145" class="lbl" fill="var(--blue)">X-Peer-L1-Hint</text>
+  <!-- Router -> Decode (PD handoff) -->
+  <path d="M 680 126 L 680 154" stroke="var(--purple)" stroke-width="2" class="dash-slow" marker-end="url(#a-purple)" />
+  <text x="690" y="145" class="muted">PD 请求分发 (无 Hint)</text>
+
+  <!-- Decode -> Prefill (RDMA borrow) -->
+  <path d="M 494 218 L 468 218" stroke="var(--green)" stroke-width="2.8" class="dash" marker-end="url(#a-green)" />
+  <path d="M 466 286 L 492 286" stroke="var(--cyan)" stroke-width="2" class="dash-slow" marker-end="url(#a-cyan)" />
+
+  <!-- Prefill <-> Mooncake L2 -->
+  <path d="M 210 326 L 210 350" stroke="var(--amber)" stroke-width="2.2" class="dash" marker-end="url(#a-amber)" />
+  <path d="M 260 352 L 260 328" stroke="var(--green)" stroke-width="2.2" class="dash" marker-end="url(#a-green)" />
+  <text x="115" y="343" class="muted">淘汰写回 / 0.78去重删</text>
+  <text x="272" y="343" class="muted">L2 / dl2: 批读恢复</text>
+
+  <!-- Decode -> Mooncake L2 -->
+  <path d="M 720 326 L 720 350" stroke="var(--amber)" stroke-width="2.2" class="dash" marker-end="url(#a-amber)" />
+  <text x="732" y="343" class="muted">仅 Host 临驱逐四重过滤 PUT dl2: &amp; 主动 GC</text>
+</svg>

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>01 · Router Prefix-Home、Soft Cell 与 X-Peer-L1-Hint 交互原理图</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --purple: #7c3aed; --purple-soft: #f5f3ff; --red: #dc2626; --red-soft: #fef2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .stage { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .flow { stroke-dasharray: 7 5; animation: dash 1.1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+  .grid2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-top: 14px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .box h3 { margin: 0 0 8px; font-size: 14px; }
+  pre { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--accent); }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .pill { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="../01_router_prefix_home_and_peer_l1_hint.md">阅读本文 (.md)</a>
+      <a class="btn" href="02_exclusive_gc.html">下一篇：Exclusive 三层水位 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>01 · vllm-router 前缀归位（Prefix-Home）、Soft Cell 与 X-Peer-L1-Hint 单播探测</h1>
+  <p class="sub">点击不同路由场景，观察 Router 如何零延迟生成本地前缀键、在拥塞卸载时透传 Hint，并把 Prefill 探测从 O(N) 广播降为 1 次单播。</p>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="card">
+    <svg id="svg" class="stage" viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="grid2">
+      <div class="box">
+        <h3 id="scTitle"></h3>
+        <p id="scDesc" style="margin:0 0 8px;color:var(--muted)"></p>
+        <div class="pill-row" id="scMetrics"></div>
+      </div>
+      <div class="box">
+        <h3>HTTP Header &amp; vLLM 内部透传载荷</h3>
+        <pre id="scPayload"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var SCENARIOS = [
+    {
+      id: "shed",
+      tab: "① 拥塞卸载 + Hint 单播（核心路径）",
+      title: "P0 命中长前缀但队列拥塞 → 路由卸载到 P1，附带 X-Peer-L1-Hint 触发单播借用",
+      desc: "vllm-router 通过 --local-prefix-keying 本地零延迟提取前缀，发现 Radix Tree 命中 P0@0（load=18 过载），改派给空闲的 P1@1（load=2），并注入 X-Peer-L1-Hint: http://p0.cluster:19271@0。P1 收到后优先单播 probe P0，跳过全部其余 Peer 广播，HCCS 直拉 KV 块！",
+      metrics: ["RPC 探测: 1 次单播 (100% Fanout Skip)", "missing_tokens: 0.0%", "64 卡全栈压测: 131/131 Hint 跳过广播"],
+      payload: "POST http://p1.cluster:19271/v1/chat/completions\nX-Peer-L1-Hint: http://p0.cluster:19271@0\n\n# vLLM V1 OpenAI Entrypoint 自动注入:\nrequest.kv_transfer_params['peer_l1_hint'] = 'http://p0.cluster:19271@0'\n\n# PeerScheduler._probe():\nhint_probe_total += 1  -> unicast probe P0@0 -> HIT -> hint_fanout_skipped += 1",
+      p0Load: "load=18 (拥塞)", p1Load: "load=2 (选中目标)", p2Load: "load=6 (Cell-1)",
+      p0Style: "amber", p1Style: "green", p2Style: "muted",
+      arrows: [
+        { d: "M 225 110 L 375 180", color: "#2563eb", label: "HTTP + X-Peer-L1-Hint: P0@0", lx: 255, ly: 162 },
+        { d: "M 495 150 L 495 106", color: "#d97706", label: "1x Unicast Probe + HCCS Pull", lx: 505, ly: 132 },
+        { d: "M 615 185 L 725 185", color: "#059669", label: "跳过 P2/P3 广播 (0 RPC)", lx: 625, ly: 175, dashed: false, faint: true }
+      ]
+    },
+    {
+      id: "home",
+      tab: "② 冷未命中 → Prefix-Home 归位",
+      title: "冷前缀无 Radix 命中 → Rendezvous 哈希计算 Prefix-Home，同类前缀自然汇聚",
+      desc: "当系统 Prompt 首次出现（或 Radix Tree 刚冷启）时，CacheAware / kv_aware 按前 N 个 token（--prefix-home-tokens）计算 Rendezvous 哈希得到 Home=P0@0。若 P0 负载未超过 min_load + slack，直接归位至 P0，避免把同一热点前缀散写到所有 Prefill 节点造成 HBM 重复。",
+      metrics: ["决策结果: outcome='prefix_home'", "重复副本率: 大幅降低", "Hint 抑制: target == home 不自指"],
+      payload: "POST http://p0.cluster:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（避免 target == hint 自指）\n\n# Router Metrics:\nvllm_router_prefix_home_decisions_total{outcome='home'} += 1\nvllm_router_peer_l1_hint_emitted_total += 0",
+      p0Load: "load=4 (Home 命中)", p1Load: "load=3 (空闲)", p2Load: "load=5 (Cell-1)",
+      p0Style: "green", p1Style: "muted", p2Style: "muted",
+      arrows: [
+        { d: "M 225 90 L 375 78", color: "#059669", label: "Rendezvous Home 归位 → P0@0", lx: 245, ly: 72 }
+      ]
+    },
+    {
+      id: "hit",
+      tab: "③ 正常前缀命中（零搬运）",
+      title: "Radix Tree 命中 P0 且未过载 → 零搬运本地直接复用 HBM",
+      desc: "这是成本最低的理想路径：P0@0 命中前缀且负载健康，请求直接路由至 P0@0 本地 HBM 复用，不触发跨机读，也不发送 X-Peer-L1-Hint。",
+      metrics: ["跨节点网络搬运: 0 Bytes", "决策结果: outcome='prefix_hit'", "端到端延迟: 最低"],
+      payload: "POST http://p0.cluster:19271/v1/chat/completions\n# 无 X-Peer-L1-Hint（本地 HBM 直接命中）\n\n# Router Metrics:\nvllm_router_prefix_routing_decisions_total{outcome='prefix_hit'} += 1",
+      p0Load: "load=5 (本地命中)", p1Load: "load=4", p2Load: "load=6",
+      p0Style: "blue", p1Style: "muted", p2Style: "muted",
+      arrows: [
+        { d: "M 225 90 L 375 78", color: "#2563eb", label: "本地 Prefix Hit → P0@0", lx: 255, ly: 72 }
+      ]
+    },
+    {
+      id: "cell",
+      tab: "④ 1024 卡 Soft Cell 溢出",
+      title: "Home Cell-0 整体过载 → 软溢出到健康 Cell-1，策略化控制跨 Cell Hint",
+      desc: "面向 1024 卡超节点，现有 --pd-pair 是硬隔离会导致单 Cell 拥塞时整体卡死。Soft Cell 采用两级 Rendezvous（Prefix → Home Cell → Cell 内 Home）。当整个 Cell-0 拥塞时自动溢出至 Cell-1（P2），并由 --cross-cell-peer-l1-hint（默认 false）控制是否附带跨 Cell Hint，保护 RoCE 跨域带宽。",
+      metrics: ["Cell-0 内: 允许 HCCS Hint", "跨 Cell-1 溢出: 默认关闭跨域 Hint", "可用性: 无单 Cell 死锁"],
+      payload: "# Cell-0 (P0, P1) 均过载 -> 软溢出到 Cell-1 (P2)\nPOST http://p2.cluster:19271/v1/chat/completions\n# --cross-cell-peer-l1-hint=false -> 抑制跨 Cell Hint，保护 RoCE\n# 若开启 =true，仅当 remote_min_peer_blocks >= 8 且限流放行才跨机拉取",
+      p0Load: "load=24 (Cell-0 满载)", p1Load: "load=22 (Cell-0 满载)", p2Load: "load=3 (Cell-1 接管)",
+      p0Style: "red", p1Style: "red", p2Style: "purple",
+      arrows: [
+        { d: "M 225 130 Q 430 285 725 190", color: "#7c3aed", label: "Soft Cell 溢出 → Cell-1 P2 (默认不发跨 Cell Hint)", lx: 380, ly: 266 }
+      ]
+    },
+    {
+      id: "guard",
+      tab: "⑤ 安全契约：防自指 & 禁发 Decode",
+      title: "三端接口契约防护：严格禁止自指、禁止发给 Decode、非法 Header 忽略",
+      desc: "为杜绝死循环与协议污染，Router 侧与 vLLM V1 侧实施双重守卫：① target.url() == hint 时强制剥离；② Decode 请求永远不携带 X-Peer-L1-Hint；③ OpenAI 入口拒绝超长 (>512B) 或含控制字符的 Header，且保留请求体原有的 kv_transfer_params 其它字段。",
+      metrics: ["Decode Header: 强制剥离", "自指检测: target == hint -> drop", "长度/字符校验: <=512B, 无控制符"],
+      payload: "# Prefill 校验: hint == target -> 抑制\n# Decode 转发: 绝不附带 X-Peer-L1-Hint\n# vLLM V1 入口校验:\nif raw_hint and len(raw_hint) <= 512 and raw_hint.isprintable():\n    kv_transfer_params['peer_l1_hint'] = raw_hint",
+      p0Load: "P0@0 (自指已拦截)", p1Load: "Decode 集群 (绝不发 Hint)", p2Load: "无越界探测",
+      p0Style: "blue", p1Style: "red", p2Style: "muted",
+      arrows: [
+        { d: "M 225 90 L 375 78", color: "#059669", label: "自指已剥离 (Clean Request)", lx: 248, ly: 72 },
+        { d: "M 225 120 L 375 185", color: "#dc2626", label: "X-Peer-L1-Hint 严禁发往 Decode!", lx: 240, ly: 175 }
+      ]
+    }
+  ];
+
+  var COLORS = {
+    blue: { fill: "rgba(37,99,235,0.12)", stroke: "#2563eb" },
+    green: { fill: "rgba(5,150,105,0.14)", stroke: "#059669" },
+    amber: { fill: "rgba(217,119,6,0.14)", stroke: "#d97706" },
+    purple: { fill: "rgba(124,58,237,0.14)", stroke: "#7c3aed" },
+    red: { fill: "rgba(220,38,38,0.14)", stroke: "#dc2626" },
+    muted: { fill: "rgba(148,163,184,0.10)", stroke: "#64748b" }
+  };
+
+  var tabsEl = document.getElementById("tabs");
+  var svgEl = document.getElementById("svg");
+  var activeIdx = 0;
+
+  function render() {
+    var sc = SCENARIOS[activeIdx];
+    tabsEl.innerHTML = "";
+    SCENARIOS.forEach(function(item, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (i === activeIdx ? " active" : "");
+      b.textContent = item.tab;
+      b.addEventListener("click", function() { activeIdx = i; render(); });
+      tabsEl.appendChild(b);
+    });
+
+    var c0 = COLORS[sc.p0Style], c1 = COLORS[sc.p1Style], c2 = COLORS[sc.p2Style];
+    var arrowSvg = sc.arrows.map(function(a) {
+      var op = a.faint ? ' opacity="0.45"' : '';
+      var cls = a.dashed === false ? '' : ' class="flow"';
+      return '<path d="' + a.d + '" fill="none" stroke="' + a.color + '" stroke-width="3"' + cls + op + ' marker-end="url(#arr)"/>' +
+             '<text x="' + a.lx + '" y="' + a.ly + '" fill="' + a.color + '" font-size="11.5" font-weight="700">' + a.label + '</text>';
+    }).join("");
+
+    svgEl.innerHTML =
+      '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs>' +
+      '<rect x="20" y="55" width="205" height="125" rx="12" fill="rgba(37,99,235,0.12)" stroke="#2563eb" stroke-width="2"/>' +
+      '<text x="36" y="84" fill="currentColor" font-size="14" font-weight="700">vllm-router (Rust)</text>' +
+      '<text x="36" y="106" fill="#64748b" font-size="11.5">• --local-prefix-keying (0 RPC)</text>' +
+      '<text x="36" y="126" fill="#64748b" font-size="11.5">• Radix Tree + Prefix-Home</text>' +
+      '<text x="36" y="146" fill="#64748b" font-size="11.5">• Soft Cell 两级 Rendezvous</text>' +
+      '<text x="36" y="166" fill="#2563eb" font-size="11.5" font-weight="700">• 注入 X-Peer-L1-Hint</text>' +
+
+      '<rect x="355" y="16" width="278" height="225" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
+      '<text x="368" y="34" fill="#64748b" font-size="11" font-weight="700">Cell-0（同超节点 HCCS 域）</text>' +
+
+      '<rect x="375" y="46" width="240" height="60" rx="10" fill="' + c0.fill + '" stroke="' + c0.stroke + '" stroke-width="2"/>' +
+      '<text x="392" y="72" fill="currentColor" font-size="13.5" font-weight="700">Prefill P0@0 (:19271@0)</text>' +
+      '<text x="392" y="92" fill="' + c0.stroke + '" font-size="11.5" font-weight="700">' + sc.p0Load + '</text>' +
+
+      '<rect x="375" y="152" width="240" height="68" rx="10" fill="' + c1.fill + '" stroke="' + c1.stroke + '" stroke-width="2"/>' +
+      '<text x="392" y="178" fill="currentColor" font-size="13.5" font-weight="700">' + (sc.id === "guard" ? "Decode 集群 (D0..D7)" : "Prefill P1@1 (:19271@1)") + '</text>' +
+      '<text x="392" y="198" fill="' + c1.stroke + '" font-size="11.5" font-weight="700">' + sc.p1Load + '</text>' +
+
+      '<rect x="705" y="110" width="195" height="130" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
+      '<text x="718" y="128" fill="#64748b" font-size="11" font-weight="700">Cell-1（跨机 RoCE 域）</text>' +
+      '<rect x="725" y="148" width="156" height="72" rx="10" fill="' + c2.fill + '" stroke="' + c2.stroke + '" stroke-width="2"/>' +
+      '<text x="738" y="176" fill="currentColor" font-size="13" font-weight="700">Prefill P2@0</text>' +
+      '<text x="738" y="196" fill="' + c2.stroke + '" font-size="11.5" font-weight="700">' + sc.p2Load + '</text>' +
+
+      arrowSvg +
+      '<text x="20" y="310" fill="#64748b" font-size="11.5">契约说明：normalize_peer_http_url 严格保留 @dp_rank，使 Router worker.url() 与 PeerScheduler 反向索引 100% 精确匹配。</text>';
+
+    document.getElementById("scTitle").textContent = sc.title;
+    document.getElementById("scDesc").textContent = sc.desc;
+    document.getElementById("scPayload").textContent = sc.payload;
+    document.getElementById("scMetrics").innerHTML = sc.metrics.map(function(m) {
+      return '<span class="pill">' + m + '</span>';
+    }).join("");
+  }
+
+  render();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

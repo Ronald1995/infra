@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-label="HiSparse and DRAM Tiering Decoupled Lending Architecture">
+  <style>
+    :root {
+      --bg: #ffffff; --card: #f8fafc; --sub: #ffffff; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --blue: #2563eb; --green: #059669;
+      --amber: #d97706; --rose: #e11d48; --purple: #7c3aed; --cyan: #0891b2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --card: #161b22; --sub: #0d1117; --border: #30363d;
+        --fg: #e6edf3; --muted: #8b949e; --blue: #58a6ff; --green: #3fb950;
+        --amber: #d29922; --rose: #f85149; --purple: #a371f7; --cyan: #39c5cf;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); } .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.1s linear infinite; }
+    .dash-slow { stroke-dasharray: 6 6; animation: flow 1.8s linear infinite; }
+  </style>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--blue)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--amber)"/></marker>
+  </defs>
+
+  <rect width="920" height="350" rx="12" class="bg" />
+  <text x="20" y="28" class="title">HiSparse / DRAM Tiering 零耦合兼容：双域门控释放 135–160 GiB 零 NPU 干扰借出</text>
+  <text x="20" y="46" class="muted">核心 peer_l1 零 import hisparse · 通过 DecodeTierAdapter 自动切换 Device / DramTier / HiSparseAware · HBM→Host 溢出 0 PUT</text>
+
+  <!-- Col 1: Prefill -->
+  <rect x="20" y="64" width="248" height="266" rx="10" class="card" />
+  <rect x="20" y="64" width="6" height="266" rx="3" fill="var(--blue)" />
+  <text x="36" y="86" class="h2">Prefill 节点（第2轮输入 3.1k）</text>
+
+  <rect x="34" y="100" width="220" height="90" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="44" y="118" class="lbl">Prefill 本地 HBM 命中对比</text>
+  <rect x="44" y="128" width="90" height="28" rx="5" fill="var(--blue)" fill-opacity="0.18" stroke="var(--blue)" />
+  <text x="89" y="146" text-anchor="middle" class="lbl">P1 (2k 本地)</text>
+  <rect x="142" y="128" width="102" height="28" rx="5" fill="var(--green)" fill-opacity="0.22" stroke="var(--green)" />
+  <text x="193" y="146" text-anchor="middle" class="lbl" fill="var(--green)">A1 (1k 借用✓)</text>
+  <text x="44" y="177" class="lbl" fill="var(--green)">命中 3,000/3,100 (96.8%!)</text>
+
+  <rect x="34" y="202" width="220" height="54" rx="7" class="sub" stroke="var(--purple)" />
+  <text x="44" y="220" class="lbl" fill="var(--purple)">LayoutCodec 插件解包</text>
+  <text x="44" y="236" class="muted">异构混合 KV / HiSparse BF16 / FP8</text>
+  <text x="44" y="250" class="muted">自动匹配，Decode 零计算</text>
+
+  <rect x="34" y="266" width="220" height="52" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="44" y="284" class="lbl">PlacementTable 定位</text>
+  <text x="44" y="300" class="muted">感知 A1 在 Decode Host DRAM</text>
+
+  <!-- Col 2: Decode (Tier 0 HBM + Tier 1 HiSparse Host DRAM) -->
+  <rect x="314" y="64" width="346" height="266" rx="10" class="card" />
+  <rect x="314" y="64" width="6" height="266" rx="3" fill="var(--green)" />
+  <text x="330" y="86" class="h2">Decode 节点（DecodeTierAdapter 解耦层）</text>
+
+  <!-- Tier 0 HBM -->
+  <rect x="328" y="98" width="318" height="78" rx="7" class="sub" stroke="var(--rose)" />
+  <text x="338" y="116" class="lbl">Tier 0: Decode NPU HBM (SWA / Sticky Hot)</text>
+  <rect x="556" y="103" width="82" height="20" rx="10" fill="var(--rose)" fill-opacity="0.16" stroke="var(--rose)" />
+  <text x="597" y="117" text-anchor="middle" class="lbl" fill="var(--rose)">dev 满载关</text>
+  <text x="338" y="138" class="muted">• 跳过 hot / companion / TailRing (保租约)</text>
+  <text x="338" y="155" class="muted">• HBM→Host 溢出 0 Mooncake PUT</text>
+  <text x="338" y="170" class="muted">• 槽位键 (id(pool), bid) 彻底隔离防串台</text>
+
+  <!-- Tier 1 HiSparse Host DRAM -->
+  <rect x="328" y="192" width="318" height="126" rx="7" class="sub" stroke="var(--green)" stroke-width="1.8" />
+  <text x="338" y="211" class="lbl" fill="var(--green)">Tier 1: HiSparse / DRAM Tier (135–160 GiB)</text>
+  <rect x="556" y="197" width="82" height="20" rx="10" fill="var(--green)" fill-opacity="0.2" stroke="var(--green)" />
+  <text x="597" y="211" text-anchor="middle" class="lbl" fill="var(--green)">host 常开✓</text>
+
+  <rect x="338" y="224" width="186" height="34" rx="5" fill="var(--green)" fill-opacity="0.2" stroke="var(--green)" />
+  <text x="431" y="245" text-anchor="middle" class="lbl" fill="var(--green)">A1 (1k CoT 稀疏主 KV)</text>
+  <rect x="534" y="224" width="102" height="34" rx="5" fill="var(--cyan)" fill-opacity="0.16" stroke="var(--cyan)" />
+  <text x="585" y="245" text-anchor="middle" class="lbl" fill="var(--cyan)">dma 写屏障 ✓</text>
+
+  <text x="338" y="278" class="muted">• 复用 TransferEngine 注册 (0 ACL 二次注册)</text>
+  <text x="338" y="294" class="muted">• RDMA 直读宿主机 RAM，零 NPU/ITL 干扰</text>
+  <text x="338" y="310" class="muted">• 64 卡实测：0 Host OOM · ITL P50 -0.9%</text>
+
+  <!-- Col 3: Mooncake L2 -->
+  <rect x="702" y="64" width="198" height="266" rx="10" class="card" />
+  <rect x="702" y="64" width="6" height="266" rx="3" fill="var(--amber)" />
+  <text x="718" y="86" class="h2">Mooncake L2 (Tier 2)</text>
+
+  <rect x="716" y="104" width="170" height="96" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="726" y="123" class="lbl" fill="var(--amber)">仅 Host 临驱逐才下沉</text>
+  <text x="726" y="142" class="muted">HBM→Host 溢出：0 PUT</text>
+  <text x="726" y="160" class="muted">Host→L2 驱逐前沿：</text>
+  <text x="726" y="177" class="muted">CPU 零拷贝四重过滤 PUT</text>
+  <text x="726" y="193" class="muted">(零 NPU DMA 开销)</text>
+
+  <rect x="716" y="214" width="170" height="104" rx="7" class="sub" stroke="var(--green)" />
+  <text x="726" y="234" class="lbl" fill="var(--green)">无 HiSparse 零回归</text>
+  <text x="726" y="253" class="muted">自动回落至默认</text>
+  <text x="726" y="270" class="muted">DeviceBlockPoolAdapter</text>
+  <text x="726" y="287" class="muted">保持原纯 HBM 路径</text>
+  <text x="726" y="304" class="muted">100% 行为与性能一致</text>
+
+  <!-- Arrows -->
+  <path d="M 480 176 L 480 190" stroke="var(--green)" stroke-width="2.2" class="dash" marker-end="url(#ag)" />
+  <path d="M 328 242 C 292 242, 294 226, 256 226" fill="none" stroke="var(--green)" stroke-width="3" class="dash" marker-end="url(#ag)" />
+  <text x="291" y="218" text-anchor="middle" class="lbl" fill="var(--green)">RDMA</text>
+  <path d="M 193 202 L 193 160" stroke="var(--green)" stroke-width="2.4" class="dash" marker-end="url(#ag)" />
+  <path d="M 646 254 L 700 170" fill="none" stroke="var(--amber)" stroke-width="2.2" class="dash-slow" marker-end="url(#aa)" />
+  <text x="680" y="232" text-anchor="middle" class="muted">驱逐PUT</text>
+</svg>

@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-label="Router Prefix-Home, Soft Cell and X-Peer-L1-Hint Flow">
+  <style>
+    :root {
+      --bg: #ffffff; --card: #f8fafc; --sub: #ffffff; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --blue: #2563eb; --green: #059669;
+      --amber: #d97706; --rose: #e11d48; --purple: #7c3aed;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --card: #161b22; --sub: #0d1117; --border: #30363d;
+        --fg: #e6edf3; --muted: #8b949e; --blue: #58a6ff; --green: #3fb950;
+        --amber: #d29922; --rose: #f85149; --purple: #a371f7;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); } .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.1s linear infinite; }
+    .dash-slow { stroke-dasharray: 6 6; animation: flow 1.7s linear infinite; }
+  </style>
+  <defs>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--blue)"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--amber)"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--rose)"/></marker>
+  </defs>
+
+  <rect width="920" height="350" rx="12" class="bg" />
+  <text x="20" y="28" class="title">vllm-router 协同路由原理：Local Prefix Keying + Prefix-Home + 拥塞卸载 X-Peer-L1-Hint</text>
+  <text x="20" y="46" class="muted">不牺牲负载均衡的前提下保持高缓存亲和：Home 繁忙时将请求导流至空闲 P1，并附带 X-Peer-L1-Hint: http://p0:19271@0 实现单播命中</text>
+
+  <!-- Step 1: Local Prefix Keying -->
+  <rect x="20" y="64" width="206" height="266" rx="10" class="card" />
+  <text x="32" y="86" class="h2">1. 请求进入与前缀键提取</text>
+  <rect x="32" y="98" width="182" height="58" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="42" y="116" class="lbl" fill="var(--blue)">--local-prefix-keying</text>
+  <text x="42" y="132" class="muted">本地确定性前缀切分 (0 RPC)</text>
+  <text x="42" y="147" class="muted">missing_tokens: 45.6% → 0%</text>
+
+  <rect x="32" y="168" width="182" height="68" rx="7" class="sub" stroke="var(--purple)" />
+  <text x="42" y="186" class="lbl" fill="var(--purple)">两级 Rendezvous Hash</text>
+  <text x="42" y="202" class="muted">① Prefix → Home Cell</text>
+  <text x="42" y="217" class="muted">② Cell 内 → Prefix-Home P0</text>
+  <text x="42" y="231" class="muted">(soft cell 允许整域溢出)</text>
+
+  <rect x="32" y="248" width="182" height="68" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="42" y="266" class="lbl">负载检查 (load_slack=4)</text>
+  <text x="42" y="282" class="muted">• P0 未过载 → 归位至 P0</text>
+  <text x="42" y="297" class="muted">• P0 拥塞 → 卸载至空闲 P1</text>
+  <text x="42" y="311" class="muted" fill="var(--amber)">  + 注入 X-Peer-L1-Hint=P0</text>
+
+  <!-- Step 2: Cell A (Home P0 Busy + Idle P1 Target) -->
+  <rect x="268" y="64" width="388" height="266" rx="10" class="card" />
+  <text x="280" y="86" class="h2">2. Home Cell 内：Prefix-Home P0（拥塞）→ 目标 P1（空闲）</text>
+
+  <!-- P0 Busy -->
+  <rect x="282" y="102" width="168" height="114" rx="8" class="sub" stroke="var(--rose)" stroke-width="1.6" />
+  <text x="292" y="122" class="lbl">P0（Prefix-Home）</text>
+  <rect x="386" y="107" width="56" height="20" rx="10" fill="var(--rose)" fill-opacity="0.18" stroke="var(--rose)" />
+  <text x="414" y="121" text-anchor="middle" class="lbl" fill="var(--rose)">拥塞!</text>
+  <text x="292" y="142" class="muted">队列积压: waiting = 12</text>
+  <rect x="292" y="152" width="148" height="28" rx="5" fill="var(--green)" fill-opacity="0.2" stroke="var(--green)" />
+  <text x="366" y="170" text-anchor="middle" class="lbl" fill="var(--green)">HBM 持有热前缀 KV ✓</text>
+  <text x="292" y="202" class="muted">ZMQ: tcp://p0:55000</text>
+
+  <!-- P1 Idle Target -->
+  <rect x="476" y="102" width="168" height="114" rx="8" class="sub" stroke="var(--green)" stroke-width="1.6" />
+  <text x="486" y="122" class="lbl">P1（实际承接节点）</text>
+  <rect x="580" y="107" width="56" height="20" rx="10" fill="var(--green)" fill-opacity="0.18" stroke="var(--green)" />
+  <text x="608" y="121" text-anchor="middle" class="lbl" fill="var(--green)">空闲 ✓</text>
+  <text x="486" y="142" class="muted">OpenAI 入口透传 Header:</text>
+  <rect x="486" y="152" width="148" height="28" rx="5" fill="var(--blue)" fill-opacity="0.16" stroke="var(--blue)" />
+  <text x="560" y="170" text-anchor="middle" class="lbl" fill="var(--blue)">peer_l1_hint = P0</text>
+  <text x="486" y="202" class="muted">本地 HBM miss → 单播探 P0</text>
+
+  <!-- Hint-First Unicast Box -->
+  <rect x="282" y="232" width="362" height="84" rx="8" class="sub" stroke="var(--green)" />
+  <text x="294" y="252" class="lbl" fill="var(--green)">Hint-First 单播探测（跳过其余全部 Peers 广播！）</text>
+  <text x="294" y="270" class="muted">① P1 查 peer_http_urls 映射表：http://p0:19271@0 → tcp://p0:55000</text>
+  <text x="294" y="286" class="muted">② 仅向 P0 发 1 次单播 probe → 命中直接 reserve + HCCS RDMA 拉取</text>
+  <text x="294" y="302" class="muted">③ 实测：hint_probe_hit = fanout_skipped（命中即 100% 跳过全组扇出）</text>
+
+  <!-- Phase 3: Safety & Soft Cell Overflow -->
+  <rect x="692" y="64" width="208" height="266" rx="10" class="card" />
+  <text x="704" y="86" class="h2">3. 安全契约与跨 Cell 溢出</text>
+  <rect x="704" y="102" width="184" height="80" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="714" y="120" class="lbl">防自指 &amp; 严禁发给 Decode</text>
+  <text x="714" y="138" class="muted">• hint == target.url() 抑制</text>
+  <text x="714" y="154" class="muted">• 仅 Prefill / Regular 附带</text>
+  <text x="714" y="170" class="muted">• Decode 请求绝不带 Hint</text>
+
+  <rect x="704" y="196" width="184" height="120" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="714" y="214" class="lbl" fill="var(--amber)">1024 卡 Soft Cell 溢出</text>
+  <text x="714" y="232" class="muted">整 Home Cell 拥塞时自动</text>
+  <text x="714" y="248" class="muted">溢出到健康邻居 Cell B；</text>
+  <text x="714" y="264" class="muted">默认 cross-cell-hint=false</text>
+  <text x="714" y="280" class="muted">避免跨 Cell RoCE 抢带宽，</text>
+  <text x="714" y="296" class="muted">按需开启跨 Cell 借读。</text>
+
+  <!-- Arrows -->
+  <path d="M 226 282 C 254 282, 246 156, 474 156" fill="none" stroke="var(--amber)" stroke-width="2.5" class="dash" marker-end="url(#aa)" />
+  <path d="M 476 174 L 452 174" stroke="var(--green)" stroke-width="2.6" class="dash" marker-end="url(#ag)" />
+  <path d="M 450 190 L 474 190" stroke="var(--blue)" stroke-width="2.6" class="dash" marker-end="url(#ab)" />
+  <path d="M 656 248 L 690 248" stroke="var(--amber)" stroke-width="2" class="dash-slow" marker-end="url(#aa)" />
+</svg>

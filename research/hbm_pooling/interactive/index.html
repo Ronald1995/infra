@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HBM 池化（Peer-L1）交互式原理图谱总览</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --purple: #7c3aed; --purple-soft: #f5f3ff;
+    --amber: #d97706; --amber-soft: #fffbeb; --red: #dc2626; --red-soft: #fef2f2;
+    --cyan: #0891b2; --cyan-soft: #ecfeff; --shadow: 0 4px 16px rgba(15,23,42,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --purple: #c084fc; --purple-soft: #2e1065;
+      --amber: #fbbf24; --amber-soft: #451a03; --red: #f87171; --red-soft: #450a0a;
+      --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 4px 20px rgba(0,0,0,.35);
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --purple: #c084fc; --purple-soft: #2e1065;
+    --amber: #fbbf24; --amber-soft: #451a03; --red: #f87171; --red-soft: #450a0a;
+    --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 4px 20px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 56px; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  .brand p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; transition: all .15s; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: var(--shadow); margin-bottom: 22px; }
+  .panel-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .panel-title h2 { margin: 0; font-size: 16px; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .arch-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: stretch; }
+  @media (max-width: 860px) { .arch-grid { grid-template-columns: 1fr; } }
+  .layer-stack { display: flex; flex-direction: column; gap: 10px; }
+  .layer-btn { text-align: left; width: 100%; border: 1.5px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 12px 14px; cursor: pointer; transition: all .18s; color: var(--text); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .layer-btn:hover { border-color: var(--accent); transform: translateX(2px); }
+  .layer-btn.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px rgba(37,99,235,.14); }
+  .layer-name { font-weight: 700; font-size: 14px; }
+  .layer-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+  .b-blue { background: var(--accent-soft); color: var(--accent); }
+  .b-green { background: var(--green-soft); color: var(--green); }
+  .b-purple { background: var(--purple-soft); color: var(--purple); }
+  .b-amber { background: var(--amber-soft); color: var(--amber); }
+  .b-cyan { background: var(--cyan-soft); color: var(--cyan); }
+  .b-red { background: var(--red-soft); color: var(--red); }
+  .inspector { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+  .inspector h3 { margin: 0 0 6px; font-size: 16px; }
+  .inspector p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+  .kv-list { display: grid; gap: 8px; font-size: 12.5px; }
+  .kv-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .kv-item strong { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; letter-spacing: .03em; }
+  .kv-item code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--accent); word-break: break-all; }
+  .metrics-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+  @media (max-width: 760px) { .metrics-strip { grid-template-columns: repeat(2, 1fr); } }
+  .metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .metric-val { font-size: 22px; font-weight: 800; color: var(--accent); line-height: 1.2; }
+  .metric-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; transition: transform .15s, border-color .15s; }
+  .card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card h3 { margin: 8px 0 6px; font-size: 15px; }
+  .card p { margin: 0; font-size: 13px; color: var(--muted); }
+  .card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--border); }
+  .card-foot a { font-size: 12.5px; font-weight: 600; color: var(--accent); text-decoration: none; }
+  .card-foot a:hover { text-decoration: underline; }
+  .repo-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pill { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <h1>HBM 池化（Peer-L1）交互式原理图谱总览</h1>
+      <p>零外部依赖离线可运行 · 覆盖 vllm-router / vLLM V1 Core / vLLM-Ascend 三层全栈 7 大子特性</p>
+    </div>
+    <div class="actions">
+      <a class="btn" href="../README.md">查看总设计文档 README</a>
+      <button class="btn" id="themeBtn" type="button">切换明暗主题</button>
+    </div>
+  </header>
+
+  <section class="metrics-strip" aria-label="64 卡与 32 卡实测关键指标">
+    <div class="metric-card">
+      <div class="metric-val" style="color:var(--green)">-51.2%</div>
+      <div class="metric-lbl">64 卡真权重 Mooncake CPU 内存（544 → 265.6 GiB），实测分配 0.00 GiB、0 盲目驱逐</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-val">-24.2%</div>
+      <div class="metric-lbl">64 卡全栈叠加 TTFT P99（102.51s → 77.74s），Peer-L1 命中 8.69M tok</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-val" style="color:var(--purple)">-0.9%</div>
+      <div class="metric-lbl">Decode ITL P50 零劣化（11.64 → 11.54ms），HiSparse 135 GiB DRAM 0 ACL 二次注册</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-val" style="color:var(--amber)">-99.1%</div>
+      <div class="metric-lbl">Decode 四重过滤削减无效 Mooncake PUT，闭环多轮输出命中 87.7%–98.4%</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">
+      <h2>三仓全栈架构交互浏览器</h2>
+      <span class="hint">点击左侧任意层级，查看所属仓库、跨仓契约、核心模块与实测数据</span>
+    </div>
+    <div class="arch-grid">
+      <div class="layer-stack" id="layerList"></div>
+      <div class="inspector" id="inspector"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">
+      <h2>7 大子特性交互式原理图入口</h2>
+      <span class="hint">每个页面均可直接操作滑块、场景切换、冷扫描注入或故障注入</span>
+    </div>
+    <div class="cards" id="cardGrid"></div>
+  </section>
+</div>
+
+<script>
+(function() {
+  var LAYERS = [
+    {
+      id: "router",
+      title: "1. 路由感知层：vllm-router（Rust / PyO3）",
+      sub: "Local Prefix Keying · Prefix-Home · Soft Cell · X-Peer-L1-Hint",
+      badge: "vllm-router",
+      badgeClass: "b-blue",
+      repo: "vllm-router（Rust / PyO3 路由层）",
+      contract: "仅在 Prefill/Regular 附带 HTTP Header X-Peer-L1-Hint: http://<host>:<port>[@<dp_rank>]；绝不发往 Decode，禁止自指。",
+      modules: "src/policies/cache_aware.rs · src/policies/pd/stage.rs · src/policies/regular.rs · src/routers/http/pd_router.rs",
+      proof: "32 卡 missing_tokens 从 45.6% 降至 0.0%；64 卡 Peer-L1 组 (52/52) 与全栈叠加组 (131/131) 实现 100% Hint Fanout Skip。",
+      demo: "01_router_hint.html",
+      doc: "../01_router_prefix_home_and_peer_l1_hint.md"
+    },
+    {
+      id: "core",
+      title: "2. 引擎内核钩子层：vLLM V1 Core",
+      sub: "X-Peer-L1-Hint 透传 · 原生 BlockPool 淘汰策略 · EngineCore WAKEUP",
+      badge: "vLLM V1 Core",
+      badgeClass: "b-cyan",
+      repo: "vLLM V1 Core（Serving & EngineCore 原生钩子）",
+      contract: "OpenAI 入口注入 kv_transfer_params['peer_l1_hint']；BlockPool 提供 eviction_order_policy 与 deprioritize_blocks；EngineCoreProc 支持 <1ms WAKEUP。",
+      modules: "vllm/entrypoints/openai/*/api_router.py · vllm/v1/core/block_pool.py · vllm/v1/core/sched/scheduler.py · vllm/v1/engine/core.py",
+      proof: "彻底消除运行时 monkey-patch 脆弱依赖；Decode 空闲 0 请求期仍可 <1ms 响应 ControlInbox 按需 Pin。",
+      demo: "02_exclusive_gc.html",
+      doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md"
+    },
+    {
+      id: "exclusive",
+      title: "3. Prefill HBM 池化与三层水位去重：ExclusiveStore + Pressure",
+      sub: "跨 P 零拷贝 HCCS/RDMA 读取 · Lazy Last-Copy 写回 · 0.78/0.65 → 0.84 → 0.88 三层水位",
+      badge: "peer_l1 / Prefill",
+      badgeClass: "b-green",
+      repo: "vLLM-Ascend（peer_l1 分布式 KV 池化引擎）",
+      contract: "淘汰顺序严格维持「未哈希空块 → P 已有副本重复块 → 独有缓存块」；仅最后一份全副本被挤出时懒写 Mooncake。",
+      modules: "peer_l1/exclusive.py · peer_l1/pressure.py · peer_l1/scheduler.py · peer_l1/hybrid.py · peer_l1/transport.py",
+      proof: "32 卡 Mooncake 内存 -50.8% 且 TTFT -44.1%；64 卡在 265.6 GiB 配额下实际占用 0.00 GiB、0 次盲目淘汰。",
+      demo: "02_exclusive_gc.html",
+      doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md"
+    },
+    {
+      id: "session",
+      title: "4. 会话感知 KV 驻留层：SessionRetentionTracker",
+      sub: "6 级热度分层 · Cold-Backed Inversion 反转修复 · Tail-First 淘汰保护长前缀",
+      badge: "Session-Aware",
+      badgeClass: "b-purple",
+      repo: "vLLM-Ascend (peer_l1/session_retention.py)",
+      contract: "追踪 session_id 轮次/活跃时间/显式结束信号，将已落盘单轮冷块放于 T1 优先淘汰，保护无 L2 兜底的活跃多轮 Agent 块（T4/T5）。",
+      modules: "peer_l1/session_retention.py · peer_l1/retention.py · peer_l1/decode.py",
+      proof: "突发冷扫描消融：Agent L1 HBM 命中从 0% 飙至 63.6%，Mooncake 重载 -64.1%，TTFT -34.4%；1200s 长流叠加 TTFT P50 再降 4.1%。",
+      demo: "03_session_retention.html",
+      doc: "../03_session_aware_kv_retention.md"
+    },
+    {
+      id: "dlend",
+      title: "5. Decode 闲置借出与异构重排：DecodeLender + 融合 Triton Repack",
+      sub: "无锁 PlacementPoller · 按需 Pin · 异构 TP4/PCP1 → TP1/PCP8 融合 Triton",
+      badge: "Decode Lending",
+      badgeClass: "b-amber",
+      repo: "vLLM-Ascend (peer_l1/decode.py, 异构重排模块)",
+      contract: "Decode 端零计算零重排，仅在 Gate 放行时借出已完结块；Prefill 端在 _StageSlot 内完成融合 Triton 异构解包（含 SWA 块大小对齐与 UB Tile 调优）。",
+      modules: "peer_l1/decode.py · peer_l1/owner.py · peer_l1/layout_codec.py · 融合 Triton Repack 内核",
+      proof: "闭环 5 轮对话命中 91.4%（ITL P99 反降 10.7%）；64 卡真权重 Turn-2 闭环突发命中 98.4%（1,536/1,561），greedy SHA-256 100% 一致。",
+      demo: "04_decode_lending.html",
+      doc: "../04_decode_hbm_lending_and_hetero_repack.md"
+    },
+    {
+      id: "doffload",
+      title: "6. Decode 四重过滤卸载与活性解耦：DecodeEvictionOffloader + dl2:",
+      sub: "临驱逐懒写 · 四重漏斗 · 双向引用计数 GC · DECODE_L2_GEN=-1 脱离 D 进程活性",
+      badge: "Decode Offload",
+      badgeClass: "b-amber",
+      repo: "vLLM-Ascend (peer_l1/decode_offload.py)",
+      contract: "仅卸载 ref_cnt==0 的 local_compute 闲置块；session_ended 引用归零异步删键（MQA 仅 tp_rank==0 发删）；P 侧支持确定性 dl2: 键直查与 10x 批量拉取。",
+      modules: "peer_l1/decode_offload.py · peer_l1/hybrid.py · peer_l1/pressure.py",
+      proof: "相比原生 save_decode_cache=True 削减 99.1% 无效 PUT；150s Tool-Call 停顿 + 48 次冷扫描后 Turn-2 仍命中 87.68%（1.59x TTFT 加速），杀 D 后仍可读。",
+      demo: "05_decode_offload.html",
+      doc: "../05_decode_eviction_offload_and_dl2_gc.md"
+    },
+    {
+      id: "hisparse",
+      title: "7. HiSparse / DRAM Tier 解耦兼容层：DecodeTierAdapter",
+      sub: "零 import hisparse 依赖倒置 · 双域门控 (device_gate / host_gate) · 135 GiB 零 NPU 借出",
+      badge: "HiSparse Adapter",
+      badgeClass: "b-purple",
+      repo: "vLLM-Ascend (peer_l1/tier_adapter.py)",
+      contract: "有 HiSparse/DRAM Tier 时自动切 DramTierAdapter / HiSparseAwareTierAdapter，复用已有 RDMA 注册句柄（0 ACL 二次注册）且不拦截 HBM→Host 溢出。",
+      modules: "peer_l1/tier_adapter.py · peer_l1/layout_codec.py · kv_pool/ascend_store/pool_scheduler.py",
+      proof: "64 卡全栈叠加挂载 135 GiB/rank DRAM Tier：每 DP 稳定 41k–44k ready blocks，0 owner_rejections_domain，0 ACL 二次注册，ITL P50 -0.9%。",
+      demo: "06_hisparse_borrowing.html",
+      doc: "../06_hisparse_decoupled_tier_adapter.md"
+    },
+    {
+      id: "ha1024",
+      title: "8. 1024 卡超节点扩展与高可用：ShardedDirectory + PeerQuarantine",
+      sub: "一致性哈希分片 · O(1) 索引剪枝 · 块级隔离自愈 · 跨进程 Prometheus 指标",
+      badge: "1024-Card HA",
+      badgeClass: "b-red",
+      repo: "vLLM-Ascend (directory.py, placement.py, worker.py, metrics.py)",
+      contract: "单分片失联仅影响 1/K 键空间且恢复带 jitter + 4096 分块防风暴；UncertainReadError 仅隔离坏块并降级本地重算；活跃 grant 带 max_active_grant_ms 上限防泄漏。",
+      modules: "peer_l1/directory.py · peer_l1/placement.py · peer_l1/worker.py · peer_l1/control.py · peer_l1/metrics.py",
+      proof: "128-Peer 8-Shard 仿真冷未命中 128→0 RPC (4.97ms)；NPU 超节点实机 Shard-1 iptables 断网 + 恢复 100% HTTP 200、0 traceback。",
+      demo: "07_superpod_1024_ha.html",
+      doc: "../07_superpod_1024_scalability_and_reliability.md"
+    }
+  ];
+
+  var CARDS = [
+    { num: "01", badge: "Router 路由提示", cls: "b-blue", title: "Prefix-Home、Soft Cell 与 X-Peer-L1-Hint", desc: "切换 5 种调度场景，观察本地前缀哈希、拥塞卸载单播探测与 1024 卡跨 Cell 溢出策略。", demo: "01_router_hint.html", doc: "../01_router_prefix_home_and_peer_l1_hint.md" },
+    { num: "02", badge: "Exclusive + 三层水位", cls: "b-green", title: "Exclusive 池化与 0.78/0.84/0.88 三层水位联动", desc: "拖动 Mooncake 内存水位滑块，实时观察三段式 BlockPool 淘汰队列与 P/D 联合无损去重 GC。", demo: "02_exclusive_gc.html", doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md" },
+    { num: "03", badge: "Session 感知淘汰", cls: "b-purple", title: "6 级会话驻留 vs 纯 LRU 抗冷扫描仿真", desc: "一键注入突发一次性冷扫描请求，直观对比纯 LRU 颠簸与 Cold-Backed 反转修复后的 HBM 命中率。", demo: "03_session_retention.html", doc: "../03_session_aware_kv_retention.md" },
+    { num: "04", badge: "Decode 借出与重排", cls: "b-amber", title: "Decode WAKEUP 按需 Pin 与异构融合 Triton 重排", desc: "分步演示 <1ms 空闲唤醒、跨卡异步拉取、_StageSlot 异构解包以及 SWA 块对齐与 UB Tile 关键修复。", demo: "04_decode_lending.html", doc: "../04_decode_hbm_lending_and_hetero_repack.md" },
+    { num: "05", badge: "四重过滤与 dl2: GC", cls: "b-amber", title: "Decode 驱逐卸载漏斗与共享前缀引用计数清理", desc: "点击不同候选块测试四重漏斗放行规则，模拟多 Session 共享前缀结束时的防误删与活性解耦。", demo: "05_decode_offload.html", doc: "../05_decode_eviction_offload_and_dl2_gc.md" },
+    { num: "06", badge: "HiSparse 解耦适配", cls: "b-purple", title: "HiSparse / DRAM Tier 借用 KV 5 步动态图解", desc: "沉浸式 5 步演示 135 GiB 本地 Host DRAM 如何在双域门控下零 NPU 干扰、0 ACL 注册被 Prefill 借走。", demo: "06_hisparse_borrowing.html", doc: "../06_hisparse_decoupled_tier_adapter.md" },
+    { num: "07", badge: "1024 卡超节点高可用", cls: "b-red", title: "ShardedDirectory 故障隔离、O(1) 剪枝与 PeerQuarantine", desc: "点击注入分片断网、128-Peer 冷查、读端 kill -9 与 DMA 不确定错误，实时查看自愈闭环。", demo: "07_superpod_1024_ha.html", doc: "../07_superpod_1024_scalability_and_reliability.md" }
+  ];
+
+  var layerList = document.getElementById("layerList");
+  var inspector = document.getElementById("inspector");
+  var cardGrid = document.getElementById("cardGrid");
+  var activeId = LAYERS[0].id;
+
+  function renderLayers() {
+    layerList.innerHTML = "";
+    LAYERS.forEach(function(item) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "layer-btn" + (item.id === activeId ? " active" : "");
+      btn.innerHTML = '<div><div class="layer-name">' + item.title + '</div><div class="layer-sub">' + item.sub + '</div></div><span class="badge ' + item.badgeClass + '">' + item.badge + '</span>';
+      btn.addEventListener("click", function() {
+        activeId = item.id;
+        renderLayers();
+        renderInspector(item);
+      });
+      layerList.appendChild(btn);
+    });
+  }
+
+  function renderInspector(item) {
+    inspector.innerHTML =
+      '<div>' +
+        '<span class="badge ' + item.badgeClass + '" style="margin-bottom:8px;display:inline-block">' + item.badge + '</span>' +
+        '<h3>' + item.title + '</h3>' +
+        '<p>' + item.sub + '</p>' +
+        '<div class="kv-list">' +
+          '<div class="kv-item"><strong>所属组件层</strong><code>' + item.repo + '</code></div>' +
+          '<div class="kv-item"><strong>跨仓接口与核心契约</strong>' + item.contract + '</div>' +
+          '<div class="kv-item"><strong>核心代码模块</strong><code>' + item.modules + '</code></div>' +
+          '<div class="kv-item"><strong>NPU 超节点实测验证</strong>' + item.proof + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">' +
+        '<a class="btn" style="border-color:var(--accent);color:var(--accent)" href="' + item.demo + '">进入交互式原理图 →</a>' +
+        '<a class="btn" href="' + item.doc + '">阅读详细设计文章</a>' +
+      '</div>';
+  }
+
+  CARDS.forEach(function(c) {
+    var el = document.createElement("article");
+    el.className = "card";
+    el.innerHTML =
+      '<div>' +
+        '<div class="card-top"><span class="badge ' + c.cls + '">' + c.num + ' · ' + c.badge + '</span></div>' +
+        '<h3>' + c.title + '</h3>' +
+        '<p>' + c.desc + '</p>' +
+      '</div>' +
+      '<div class="card-foot">' +
+        '<a href="' + c.demo + '">打开交互仿真 →</a>' +
+        '<a href="' + c.doc + '" style="color:var(--muted)">设计文档 (.md)</a>' +
+      '</div>';
+    cardGrid.appendChild(el);
+  });
+
+  renderLayers();
+  renderInspector(LAYERS[0]);
+
+  var themeBtn = document.getElementById("themeBtn");
+  themeBtn.addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

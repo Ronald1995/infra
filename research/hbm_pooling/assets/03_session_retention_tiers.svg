@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" role="img" aria-label="Session-Aware 6-Tier KV Cache Retention vs Pure LRU">
+  <style>
+    :root {
+      --bg: #ffffff; --card: #f8fafc; --sub: #ffffff; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --blue: #2563eb; --green: #059669;
+      --amber: #d97706; --rose: #e11d48; --purple: #7c3aed;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --card: #161b22; --sub: #0d1117; --border: #30363d;
+        --fg: #e6edf3; --muted: #8b949e; --blue: #58a6ff; --green: #3fb950;
+        --amber: #d29922; --rose: #f85149; --purple: #a371f7;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); } .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.15s linear infinite; }
+  </style>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--rose)"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+  </defs>
+
+  <rect width="920" height="340" rx="12" class="bg" />
+  <text x="20" y="28" class="title">Session 感知 KV 留存：6 级压力驱逐排序 vs 传统纯 LRU（抗冷扫描冲刷）</text>
+  <text x="20" y="46" class="muted">Agent 多轮会话在工具调用停顿 30–180s 时，传统 LRU 会被一次性冷扫描瞬间清空；6 级排序将已结束/冷扫优先淘汰，死守活跃多轮前缀</text>
+
+  <!-- Top: Traditional LRU -->
+  <rect x="20" y="64" width="880" height="92" rx="10" class="card" />
+  <rect x="20" y="64" width="6" height="92" rx="3" fill="var(--rose)" />
+  <text x="38" y="86" class="h2" fill="var(--rose)">传统纯 LRU 驱逐（无 Session 感知）：冷扫描把停顿中的多轮 Agent 挤出 HBM</text>
+
+  <rect x="38" y="98" width="160" height="44" rx="6" fill="var(--rose)" fill-opacity="0.16" stroke="var(--rose)" stroke-dasharray="4 3" />
+  <text x="118" y="117" text-anchor="middle" class="lbl" fill="var(--rose)">Agent 会话 A (停顿中)</text>
+  <text x="118" y="133" text-anchor="middle" class="muted">最久未用 → 被踢出!</text>
+
+  <path d="M 206 120 L 252 120" stroke="var(--rose)" stroke-width="2.2" class="dash" marker-end="url(#ar)" />
+
+  <rect x="260" y="98" width="210" height="44" rx="6" fill="var(--amber)" fill-opacity="0.16" stroke="var(--amber)" />
+  <text x="365" y="117" text-anchor="middle" class="lbl">突发一次性冷扫描 (1-Turn Scan)</text>
+  <text x="365" y="133" text-anchor="middle" class="muted">刚刚写入 → 霸占 HBM 尾部</text>
+
+  <rect x="492" y="98" width="392" height="44" rx="6" class="sub" stroke="var(--rose)" />
+  <text x="504" y="117" class="lbl" fill="var(--rose)">后果（纯 LRU 突发冷扫描实测）：</text>
+  <text x="504" y="134" class="muted">Agent Turn 2–5 L1 命中率 0.0% · 高频重载 Mooncake · TTFT 9,434 ms</text>
+
+  <!-- Bottom: 6-Tier Session-Aware Eviction -->
+  <rect x="20" y="172" width="880" height="152" rx="10" class="card" />
+  <rect x="20" y="172" width="6" height="152" rx="3" fill="var(--green)" />
+  <text x="38" y="194" class="h2" fill="var(--green)">SessionRetentionTracker 6 级压力驱逐（Cold-Backed Inversion 修复 + Tail-First 尾部优先）</text>
+
+  <!-- 6 Tiers strip -->
+  <rect x="38" y="208" width="124" height="58" rx="6" fill="var(--rose)" fill-opacity="0.14" stroke="var(--rose)" />
+  <text x="100" y="226" text-anchor="middle" class="lbl" fill="var(--rose)">Tier 0–1 (最先删)</text>
+  <text x="100" y="242" text-anchor="middle" class="muted">session_ended</text>
+  <text x="100" y="256" text-anchor="middle" class="muted">或 TTL 过期 + 副本</text>
+
+  <rect x="172" y="208" width="144" height="58" rx="6" fill="var(--amber)" fill-opacity="0.16" stroke="var(--amber)" />
+  <text x="244" y="226" text-anchor="middle" class="lbl" fill="var(--amber)">Tier 2–3 (优先删)</text>
+  <text x="244" y="242" text-anchor="middle" class="muted">1-Turn 冷扫描块</text>
+  <text x="244" y="256" text-anchor="middle" class="muted">(s_tier &lt;= 0 严格靠前)</text>
+
+  <!-- Barrier line -->
+  <line x1="330" y1="204" x2="330" y2="270" stroke="var(--green)" stroke-width="2.5" stroke-dasharray="4 3" />
+  <text x="330" y="284" text-anchor="middle" class="lbl" fill="var(--green)">保护边界</text>
+
+  <rect x="344" y="208" width="168" height="58" rx="6" fill="var(--blue)" fill-opacity="0.14" stroke="var(--blue)" />
+  <text x="428" y="226" text-anchor="middle" class="lbl" fill="var(--blue)">Tier 4 (受保护 L2 备份)</text>
+  <text x="428" y="242" text-anchor="middle" class="muted">刚从 L2 重载的多轮块</text>
+  <text x="428" y="256" text-anchor="middle" class="muted">(修复倒挂不再被秒踢)</text>
+
+  <rect x="522" y="208" width="176" height="58" rx="6" fill="var(--green)" fill-opacity="0.18" stroke="var(--green)" />
+  <text x="610" y="226" text-anchor="middle" class="lbl" fill="var(--green)">Tier 5–6 (最后淘汰)</text>
+  <text x="610" y="242" text-anchor="middle" class="muted">活跃多轮 / 隐式提升会话</text>
+  <text x="610" y="256" text-anchor="middle" class="muted">承压时 Tail-First 保留前缀</text>
+
+  <rect x="708" y="208" width="176" height="58" rx="6" class="sub" stroke="var(--green)" />
+  <text x="718" y="226" class="lbl" fill="var(--green)">Session ON 抗冷扫描收益：</text>
+  <text x="718" y="242" class="muted">L1 命中 0 → 968K (63.6%)</text>
+  <text x="718" y="256" class="muted">TTFT -34.4% · L2重载 -64%</text>
+
+  <text x="38" y="308" class="muted">双模式识别：① 客户端透传 X-Session-Id 精确追踪；② 无 ID 时通过前缀命中特征自动触发 Implicit Prefix Session Promotion（隐式多轮提升）</text>
+</svg>

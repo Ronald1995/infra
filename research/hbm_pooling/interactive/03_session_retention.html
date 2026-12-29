@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>03 · 会话感知 KV 驻留（SessionRetentionTracker）抗冷扫描仿真</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --purple: #7c3aed; --purple-soft: #f5f3ff;
+    --amber: #d97706; --amber-soft: #fffbeb; --red: #dc2626; --red-soft: #fef2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --purple: #c084fc; --purple-soft: #2e1065;
+      --amber: #fbbf24; --amber-soft: #451a03; --red: #f87171; --red-soft: #450a0a;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --purple: #c084fc; --purple-soft: #2e1065;
+    --amber: #fbbf24; --amber-soft: #451a03; --red: #f87171; --red-soft: #450a0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.primary { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .panel h2 { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .slot { border-radius: 8px; padding: 9px 6px; text-align: center; font-size: 11.5px; font-weight: 700; border: 1.5px solid; transition: transform .2s; }
+  .s-agent { background: var(--purple-soft); border-color: var(--purple); color: var(--purple); }
+  .s-warm { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .s-cold { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
+  .s-ended { background: var(--surface-2); border-color: #94a3b8; color: var(--muted); }
+  .stat-row { display: flex; justify-content: space-between; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+  .tiers { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
+  @media (max-width: 760px) { .tiers { grid-template-columns: repeat(2, 1fr); } }
+  .tbox { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 11.5px; }
+  .tbox strong { display: block; margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="02_exclusive_gc.html">← 上一篇</a>
+      <a class="btn" href="../03_session_aware_kv_retention.md">阅读本文 (.md)</a>
+      <a class="btn" href="04_decode_lending.html">下一篇：Decode 借出与重排 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>03 · 会话感知 KV 驻留（SessionRetentionTracker）：抗突发冷扫描仿真</h1>
+  <p class="sub">反复点击「注入 1 波一次性冷扫描 (4 块)」，对比纯 LRU 与 6 级 Session-Aware（含 Cold-Backed 反转修复 + Tail-First）的 HBM 存活率差异。</p>
+
+  <div class="controls">
+    <button class="btn primary" id="btnScan" type="button">注入 1 波一次性冷扫描 (+4 块)</button>
+    <button class="btn" id="btnEnd" type="button">结束 Agent-B 会话 (session_ended=True)</button>
+    <button class="btn" id="btnReset" type="button">重置实验</button>
+    <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;margin-left:auto">
+      <input type="checkbox" id="chkInversion" checked>
+      开启 Cold-Backed 反转修复（单轮已落盘块归 T1 优先淘汰）
+    </label>
+  </div>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2><span>对照：纯 LRU（无 Session 感知）</span><span id="lruRate" style="color:var(--red)"></span></h2>
+      <div class="slots" id="lruSlots"></div>
+      <div class="stat-row"><span>Agent 活跃多轮块存活</span><strong id="lruAlive"></strong></div>
+    </section>
+
+    <section class="panel">
+      <h2><span>方案：6 级 SessionRetentionTracker</span><span id="sesRate" style="color:var(--green)"></span></h2>
+      <div class="slots" id="sesSlots"></div>
+      <div class="stat-row"><span>Agent 活跃多轮块存活</span><strong id="sesAlive"></strong></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2 style="margin-bottom:4px">6 级淘汰优先级阶梯（T0 最先淘汰 → T5 最晚淘汰；同层内 Tail-First 保留公共前缀头块）</h2>
+    <div class="tiers">
+      <div class="tbox"><strong style="color:var(--muted)">T0 最先淘汰</strong>已结束会话 / 过期单轮 / 重复冷块</div>
+      <div class="tbox"><strong style="color:var(--amber)">T1 Cold-Backed</strong>已落盘 L2 的一次性冷块（反转修复核心）</div>
+      <div class="tbox"><strong style="color:var(--amber)">T2 冷独有块</strong>1-turn 冷扫描、尚未落盘（有新扫描先替它）</div>
+      <div class="tbox"><strong style="color:var(--green)">T3 温多轮块</strong>有 L2 备份的多轮会话（中等保护）</div>
+      <div class="tbox"><strong style="color:var(--purple)">T4 活跃 Agent</strong>无 L2 兜底的多轮独有块（高优先级保护）</div>
+      <div class="tbox"><strong style="color:var(--accent)">T5 热点前缀头</strong>多会话高频复用前缀头块（Tail-First 最后淘汰）</div>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted);margin:12px 0 0">
+      <strong>NPU 集群突发冷扫描消融印证：</strong>在突发一次性冷扫描压力下，纯 LRU 的 Agent L1 HBM 命中率跌至 <strong>0.0%</strong>；开启本方案（含 Cold-Backed 反转修复）后，Agent L1 命中飙升至 <strong>63.6%（968,704 tok）</strong>，Mooncake 重载削减 <strong>64.1%</strong>，TTFT 平均下降 <strong>34.4%</strong>（9,434 → 6,190 ms）。
+    </p>
+  </section>
+</div>
+
+<script>
+(function() {
+  var wave = 0;
+  var lru = [];
+  var ses = [];
+  var chkInversion = document.getElementById("chkInversion");
+
+  function makeInitial() {
+    var base = [];
+    for (var i = 0; i < 6; i++) base.push({ label: "Agent-A #" + i, kind: "agent", session: "A", tier: i < 2 ? 5 : 4, seq: i });
+    for (var j = 0; j < 4; j++) base.push({ label: "Agent-B #" + j, kind: "agent", session: "B", tier: 4, seq: j });
+    for (var k = 0; k < 4; k++) base.push({ label: "多轮-C #" + k, kind: "warm", session: "C", tier: 3, seq: k });
+    for (var m = 0; m < 2; m++) base.push({ label: "旧单轮 #" + m, kind: "cold", session: "old", tier: 1, seq: m });
+    return base;
+  }
+
+  function reset() {
+    wave = 0;
+    lru = makeInitial();
+    ses = makeInitial();
+    render();
+  }
+
+  function injectScan() {
+    wave++;
+    var inv = chkInversion.checked;
+    for (var i = 0; i < 4; i++) {
+      var blkLru = { label: "冷扫 W" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: 2, seq: i };
+      lru.shift();
+      lru.push(blkLru);
+
+      var blkSes = { label: "冷扫 W" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: inv ? 1 : 2, seq: i };
+      // Evict lowest tier first; inside same tier evict highest seq (Tail-First)
+      var victimIdx = 0;
+      for (var idx = 1; idx < ses.length; idx++) {
+        var cur = ses[idx], best = ses[victimIdx];
+        if (cur.tier < best.tier || (cur.tier === best.tier && cur.seq > best.seq)) {
+          victimIdx = idx;
+        }
+      }
+      ses.splice(victimIdx, 1);
+      ses.push(blkSes);
+    }
+    render();
+  }
+
+  function endAgentB() {
+    [lru, ses].forEach(function(arr) {
+      arr.forEach(function(b) {
+        if (b.session === "B") {
+          b.kind = "ended";
+          b.label = "已结束-B #" + b.seq;
+          b.tier = 0;
+        }
+      });
+    });
+    render();
+  }
+
+  function drawGrid(el, arr) {
+    el.innerHTML = arr.map(function(b) {
+      return '<div class="slot s-' + b.kind + '">' + b.label + '<div style="font-size:10px;opacity:.8">T' + b.tier + '</div></div>';
+    }).join("");
+  }
+
+  function countAgent(arr) {
+    return arr.filter(function(b) { return b.kind === "agent"; }).length;
+  }
+
+  function render() {
+    drawGrid(document.getElementById("lruSlots"), lru);
+    drawGrid(document.getElementById("sesSlots"), ses);
+    var lA = countAgent(lru), sA = countAgent(ses);
+    document.getElementById("lruAlive").textContent = lA + " / 10 块（第 " + wave + " 波冷扫后）";
+    document.getElementById("sesAlive").textContent = sA + " / 10 块（第 " + wave + " 波冷扫后）";
+    document.getElementById("lruRate").textContent = "存活 " + (lA * 10) + "%";
+    document.getElementById("sesRate").textContent = "存活 " + (sA * 10) + "%";
+  }
+
+  document.getElementById("btnScan").addEventListener("click", injectScan);
+  document.getElementById("btnEnd").addEventListener("click", endAgentB);
+  document.getElementById("btnReset").addEventListener("click", reset);
+  chkInversion.addEventListener("change", function() {
+    ses.forEach(function(b) {
+      if (b.kind === "cold") b.tier = chkInversion.checked ? 1 : 2;
+    });
+    render();
+  });
+
+  reset();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

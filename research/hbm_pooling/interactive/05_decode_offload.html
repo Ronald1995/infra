@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>05 · Decode 四重过滤卸载、引用计数 GC 与活性解耦交互仿真</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 15.5px; }
+  .cand-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+  @media (max-width: 780px) { .gates { grid-template-columns: repeat(2, 1fr); } }
+  .gate { border: 1.5px solid var(--border); border-radius: 10px; padding: 11px; background: var(--surface-2); font-size: 12.5px; }
+  .gate.pass { border-color: var(--green); background: var(--green-soft); }
+  .gate.fail { border-color: var(--red); background: var(--red-soft); }
+  .gate strong { display: block; margin-bottom: 4px; }
+  .verdict { border-radius: 10px; padding: 12px 14px; font-size: 13px; font-weight: 700; border: 1.5px solid var(--border); }
+  .v-ok { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .v-drop { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; font-size: 13px; }
+  .code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="04_decode_lending.html">← 上一篇</a>
+      <a class="btn" href="../05_decode_eviction_offload_and_dl2_gc.md">阅读本文 (.md)</a>
+      <a class="btn" href="06_hisparse_borrowing.html">下一篇：HiSparse 借用适配 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>05 · Decode 临驱逐四重过滤卸载、双向引用计数 GC 与活性解耦仿真</h1>
+  <p class="sub">上半区点击不同候选块测试四重准入漏斗（实测削减 99.1% 无效 PUT）；下半区演练多 Session 共享前缀清理与杀 Decode 后 Prefill 仍可读。</p>
+
+  <section class="panel">
+    <h2>A. 临驱逐四重过滤漏斗（DecodeEvictionOffloader）—— 点击候选块测试</h2>
+    <div class="cand-row" id="candRow"></div>
+    <div class="gates" id="gateRow"></div>
+    <div class="verdict" id="verdict"></div>
+  </section>
+
+  <section class="panel">
+    <h2>B. DecodeL2Registry 双向引用计数防误删 &amp; 进程活性解耦演练</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <button class="btn" id="btnEndA" type="button">1. 结束 Session-A (ended=True)</button>
+      <button class="btn" id="btnEndB" type="button">2. 结束 Session-B (ended=True)</button>
+      <button class="btn" id="btnKillD" type="button">3. 模拟 kill -9 Decode 节点</button>
+      <button class="btn" id="btnResetReg" type="button">重置演练</button>
+    </div>
+    <div class="grid2">
+      <div class="box">
+        <strong>Mooncake <code>dl2:</code> 块状态与引用计数表</strong>
+        <div class="code" id="regState"></div>
+      </div>
+      <div class="box">
+        <strong>Prefill 侧 <code>HybridLookup</code> 查询行为</strong>
+        <div class="code" id="pLookup"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function() {
+  var CANDIDATES = [
+    {
+      name: "① pd_import Prompt 块",
+      g: [false, null, null, null],
+      reasons: ["拦截：origin=='pd_import'（来自 Prefill 导入，绝不重写）", "未到达", "未到达", "未到达"],
+      pass: false,
+      out: "0 PUT（拦截于 Gate 1）— 消除原生 save_decode_cache=True 对 Prompt 块的重复写放大！"
+    },
+    {
+      name: "② ref_cnt > 0 运行中块",
+      g: [false, null, null, null],
+      reasons: ["拦截：ref_cnt>0 属于活跃生成块（由 PreemptOffload 管辖）", "未到达", "未到达", "未到达"],
+      pass: false,
+      out: "0 PUT（拦截于 Gate 1）— 严格只卸载本轮已算完、ref_cnt==0 的闲置 APC 块！"
+    },
+    {
+      name: "③ P 已有全副本 (has_full_copy)",
+      g: [true, false, null, null],
+      reasons: ["通过：ref_cnt==0 且 local_compute", "拦截：PlacementTable.has_full_copy()==True（P 已借走）", "未到达", "未到达"],
+      pass: false,
+      out: "0 PUT（拦截于 Gate 2）— 实测单轮压测此项拦截 1,083 块冗余写！"
+    },
+    {
+      name: "④ 已结束 / 单轮冷请求块",
+      g: [true, true, false, null],
+      reasons: ["通过：local_compute 闲置块", "通过：P 无副本", "拦截：SessionRetentionTracker 判定 ended=True 或单轮冷请求", "未到达"],
+      pass: false,
+      out: "0 PUT（拦截于 Gate 3）— 实测单轮压测此项拦截 1,127 块冷写，同时触发 DecodeCacheOrder 优先淘汰！"
+    },
+    {
+      name: "⑤ 活跃多轮但 MC DRAM ≥ 84%",
+      g: [true, true, true, false],
+      reasons: ["通过：local_compute 闲置块", "通过：P 无副本", "通过：活跃多轮 Long-CoT 会话", "拦截：Mooncake 水位 ≥ 84% 或 DecodeLender.gate_open()==False"],
+      pass: false,
+      out: "0 PUT（拦截于 Gate 4）— 触发第 2 层反压停写，死守 Decode ITL (<2% 劣化) 与 Mooncake 0 盲删！"
+    },
+    {
+      name: "⑥ 活跃多轮 Long-CoT + 水位健康",
+      g: [true, true, true, true],
+      reasons: ["通过：ref_cnt==0, ready, local_compute", "通过：P 无全副本", "通过：活跃多轮会话（长 Tool-Call 停顿高价值）", "通过：Gate 放行且 MC DRAM < 84%"],
+      pass: true,
+      out: "放行异步 PUT → 写入确定性 dl2: 键（含 Partial Summary 裁剪写），写完即刻释放临时 Pin 并 deprioritize_blocks！实测削减 99.1% 无效 PUT。"
+    }
+  ];
+
+  var GATE_TITLES = ["Gate 1 · 来源与引用", "Gate 2 · 集群去重", "Gate 3 · 会话价值", "Gate 4 · 水位与 Gate"];
+  var curCand = 5;
+
+  function renderFunnel() {
+    var c = CANDIDATES[curCand];
+    var candRow = document.getElementById("candRow");
+    candRow.innerHTML = "";
+    CANDIDATES.forEach(function(item, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (i === curCand ? " active" : "");
+      b.textContent = item.name;
+      b.addEventListener("click", function() { curCand = i; renderFunnel(); });
+      candRow.appendChild(b);
+    });
+    var gateRow = document.getElementById("gateRow");
+    gateRow.innerHTML = GATE_TITLES.map(function(t, i) {
+      var st = c.g[i];
+      var cls = st === true ? " pass" : (st === false ? " fail" : "");
+      var badge = st === true ? "✓ PASS" : (st === false ? "✕ REJECT" : "· SKIP");
+      return '<div class="gate' + cls + '"><strong>' + t + ' (' + badge + ')</strong><div>' + c.reasons[i] + '</div></div>';
+    }).join("");
+    var vd = document.getElementById("verdict");
+    vd.className = "verdict " + (c.pass ? "v-ok" : "v-drop");
+    vd.textContent = "决策结果：" + c.out;
+  }
+
+  var state = { aAlive: true, bAlive: true, dAlive: true };
+
+  function renderReg() {
+    var sharedRefs = [];
+    if (state.aAlive) sharedRefs.push("Session-A");
+    if (state.bAlive) sharedRefs.push("Session-B");
+    var sharedDeleted = sharedRefs.length === 0;
+    var aOnlyDeleted = !state.aAlive;
+
+    var regTxt =
+      "Decode 节点状态: " + (state.dAlive ? "ONLINE (正常运行)" : "DEAD (已 kill -9 离线)") + "\n" +
+      "--------------------------------------------------\n" +
+      "1) dl2:shared_prefix_k0 (A/B 共享前缀):\n" +
+      "   ref_sessions = [" + (sharedRefs.join(", ") || "空") + "]\n" +
+      "   状态 = " + (sharedDeleted ? "已触发异步 batch_remove (MQA 仅 tp_rank==0 发删)" : "保留在 Mooncake（引用未归零，绝不误删！）") + "\n\n" +
+      "2) dl2:sessionA_tail_k1 (仅 Session-A 独占):\n" +
+      "   ref_sessions = [" + (state.aAlive ? "Session-A" : "空") + "]\n" +
+      "   状态 = " + (aOnlyDeleted ? "引用归零 → 立即异步 batch_remove 释放内存！" : "活跃保留中");
+
+    var pTxt;
+    if (sharedDeleted) {
+      pTxt = "Session-A 与 Session-B 均已结束，Mooncake 空间已主动回收（0 内存泄漏）。";
+    } else if (!state.dAlive) {
+      pTxt = "Decode 节点已宕机（ZMQ 不可达）！\n" +
+             "→ Prefill HybridLookup 拼出确定性 decode_l2_key，直查 Mooncake batch_is_exist！\n" +
+             "→ 命中 dl2:shared_prefix_k0（10x 批量异构 dl2: 拉取 + 融合 Triton 重排）！\n" +
+             "→ 完全解耦 Decode 进程活性，Turn-2 零中断命中！";
+    } else {
+      pTxt = "Decode 在线（哪怕 gate_open()==False 满载）：\n" +
+             "→ Decode probe 仍返回 DECODE_L2_GEN (-1) 指向 Mooncake；\n" +
+             "→ Prefill 调度前做 exists 校验防假阳性，批量拉取 dl2: 块并融合 Triton 解包！";
+    }
+    document.getElementById("regState").textContent = regTxt;
+    document.getElementById("pLookup").textContent = pTxt;
+  }
+
+  document.getElementById("btnEndA").addEventListener("click", function() { state.aAlive = false; renderReg(); });
+  document.getElementById("btnEndB").addEventListener("click", function() { state.bAlive = false; renderReg(); });
+  document.getElementById("btnKillD").addEventListener("click", function() { state.dAlive = false; renderReg(); });
+  document.getElementById("btnResetReg").addEventListener("click", function() { state = { aAlive: true, bAlive: true, dAlive: true }; renderReg(); });
+
+  renderFunnel();
+  renderReg();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

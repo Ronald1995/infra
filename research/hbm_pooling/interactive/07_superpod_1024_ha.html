@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>07 · 1024 卡超节点扩展性与故障混沌自愈仿真</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .shards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 16px; }
+  @media (max-width: 720px) { .shards { grid-template-columns: repeat(2, 1fr); } }
+  .shard { border: 1.5px solid var(--green); background: var(--green-soft); border-radius: 10px; padding: 10px 12px; font-size: 12px; transition: all .2s; }
+  .shard.down { border-color: var(--red); background: var(--red-soft); }
+  .shard.heal { border-color: var(--amber); background: var(--amber-soft); }
+  .shard strong { display: block; font-size: 13px; margin-bottom: 3px; }
+  .grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; font-size: 13px; }
+  .box h3 { margin: 0 0 8px; font-size: 14px; }
+  pre { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; line-height: 1.55; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 760px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi strong { display: block; font-size: 17px; color: var(--accent); }
+  .kpi span { font-size: 11.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="06_hisparse_borrowing.html">← 上一篇</a>
+      <a class="btn" href="../07_superpod_1024_scalability_and_reliability.md">阅读本文 (.md)</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>07 · 1024 卡超节点分片高可用、O(1) 索引剪枝与块级自愈混沌仿真</h1>
+  <p class="sub">点击不同混沌演练或扩展场景，实时观察 8 分片 ShardedDirectory、O(1) PlacementTable、PeerQuarantine 与 max_active_grant_ms 如何把单点故障半径锁死到最小。</p>
+
+  <div class="actions" id="actRow"></div>
+
+  <section class="panel">
+    <div class="kpi-row" id="kpiRow"></div>
+    <strong style="font-size:13.5px">8 分片一致性哈希 <code>ShardedDirectory</code>（按 <code>page_key</code> 散列，服务 128 个 Peer / 1024 卡）</strong>
+    <div class="shards" id="shardGrid"></div>
+    <div class="grid2">
+      <div class="box">
+        <h3 id="scTitle"></h3>
+        <p id="scDesc" style="margin:0;color:var(--muted)"></p>
+      </div>
+      <div class="box">
+        <h3>事件轨迹 &amp; 跨进程 Prometheus 指标</h3>
+        <pre id="scLog"></pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function() {
+  var MODES = [
+    {
+      id: "healthy",
+      btn: "① 正常态（8 分片全绿）",
+      kpis: [["8 / 8", "健康分片"], ["100%", "HTTP 200 成功率"], ["0", "degraded / traceback"], ["msgspec", "二进制控制面"]],
+      shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
+      title: "128-Peer × 8-Shard 稳态运行：零单点瓶颈、无广播风暴",
+      desc: "控制面升级为 msgspec 二进制编码（8192 keys 大包 CPU 剧降）；心跳 TTL 30–60s 且 Leader 自身免驱逐；所有关键指标通过 AscendStoreKVConnectorStats 跨进程汇总至 APIServer :19271/metrics。",
+      log: "# Prometheus (/metrics @ APIServer)\npeer_l1_hit_tokens_total = 8,690,000\npeer_l1_hint_fanout_skipped_total = 131 / 131 (100%)\npeer_l1_quarantined_blocks = 0\npeer_l1_leader_degraded_entries = 0"
+    },
+    {
+      id: "drop",
+      btn: "② 注入 Shard-1 断网 (iptables DROP)",
+      kpis: [["7 / 8", "仍维持 Exclusive"], ["12.5%", "最小故障半径"], ["100%", "在线 HTTP 200"], ["0", "全局阻塞 / 报错"]],
+      shardStates: ["ok","down","ok","ok","ok","ok","ok","ok"],
+      title: "单分片失联：仅 1/8 键空间保守降级写回，其余 7/8 分片零感知继续 Exclusive！",
+      desc: "当 Shard-1 被 iptables DROP 隔离时，只有哈希落入 Shard-1 的 key 走保守写回（绝不卡死 HBM 淘汰或请求调度）；其余 7 个分片继续 100% 正常执行 Exclusive 与跨节点 HBM 读。NPU 超节点实机混沌测试验证 100% HTTP 200、0 traceback。",
+      log: "[WARN] Shard-1 RPC timeout >= leader_fail_threshold\n[INFO] Shard-1 enters scoped conservative writeback (12.5% keyspace)\n[INFO] Shards 0,2,3,4,5,6,7 stay LIVE Exclusive (87.5% keyspace)\n[METRIC] http_200_rate=100.0%, degrading_safely=0, traceback=0"
+    },
+    {
+      id: "heal",
+      btn: "③ Shard-1 恢复（Jitter + 4096 分块重建）",
+      kpis: [["8 / 8", "无风暴自愈"], ["4096", "chunk_size 限速"], ["2.1×", "恢复后热读加速"], ["0", "二次雪崩超时"]],
+      shardStates: ["ok","heal","ok","ok","ok","ok","ok","ok"],
+      title: "分片恢复防惊群：directory_rejoin_jitter_s 错峰 + 4096 分块增量重建",
+      desc: "修复早期“恢复瞬间 51,500 块一次性重发打爆 ZMQ 再触发降级”死循环：成员按随机 jitter 错峰 join，并通过 rebuild_shard(chunk_size=4096) 把 10,000 keys 拆成 [4096, 4096, 1808] 平滑对齐目录。",
+      log: "[INFO] Shard-1 reachable -> applying directory_rejoin_jitter_s\n[INFO] rebuild_shard(keys=10000, chunk_size=4096) -> batches=[4096, 4096, 1808]\n[INFO] Shard-1 back to HEALTHY (0 re-degrade storms)\n[BENCH] NPU cluster post-heal warm TTFT speedup: 2.1x"
+    },
+    {
+      id: "prune",
+      btn: "④ 128-Peer 冷未命中 O(1) 剪枝",
+      kpis: [["128 → 0", "冷查 RPC 骤降"], ["4.97 ms", "128-Peer 查表耗时"], ["1 / 128", "热命中仅单播"], ["Top-2", "索引候选上限"]],
+      shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
+      title: "无 Hint 场景也零广播：PlacementTable O(1) 剪枝把 128 路广播压到 0–1 次",
+      desc: "在 1024 卡（128 个 Prefill Peer）规模下，全量广播 probe 会瞬间打满控制面。通过共享 KV-Event PlacementTable：冷未命中直接查表为空，发出 0 次网络 RPC（128-Peer 仿真仅 4.97ms）；热命中仅单播 Top-1/Top-2 候选 Peer。",
+      log: "[SIM 128-Peer x 8-Shard] Cold miss lookup:\n  broadcast_probes = 0 (pruned from 128 peers!)\n  lookup_latency   = 4.97 ms\n[SIM 128-Peer x 8-Shard] Warm hit lookup:\n  unicast_probes   = 1 / 128 -> HIT -> HCCS/RDMA direct pull"
+    },
+    {
+      id: "kill9",
+      btn: "⑤ 读端 kill -9（Grant 租约自愈）",
+      kpis: [["≤ 60s", "源端 Pin 自动回收"], ["1s→30s", "Owner 指数退避"], ["0", "永久 Pin 泄漏"], ["Safe", "generation 校验"]],
+      shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
+      title: "读端进程被 kill -9 强杀：max_active_grant_ms 上限防止源端永久 Pin 泄漏",
+      desc: "若读取方在 begin_read 后被 kill -9 强杀无法发送 release，owner.py 为活跃 grant 强制设置安全租约上限 max_active_grant_ms = max(30_000, 3 * grant_ms)，配合 generation / deadline 校验与 1s→30s 指数退避，60s 内自动回收源端 Pin 预算。",
+      log: "[FAULT] Reader P3 killed (-9) mid-transfer (grant_id=9821)\n[OWNER] Active grant exceeded max_active_grant_ms (30s..60s)\n[OWNER] Reclaiming pinned source blocks -> ref_cnt decremented safely\n[OWNER] Applying owner backoff 1s -> 2s -> ... -> 30s; 0 pin leak!"
+    },
+    {
+      id: "quarantine",
+      btn: "⑥ DMA UncertainReadError → 块级隔离",
+      kpis: [["块级", "仅隔离受影响块"], ["本地重算", "当前请求无损降级"], ["1/16", "熔断安全上限"], ["0", "整机进程崩溃"]],
+      shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
+      title: "不确定 DMA 异常不雪崩：PeerQuarantine 锁住坏块 + 降级本地重算",
+      desc: "当某次远端读发生 UncertainReadError（无法确认对端异步 DMA 是否仍在写入目标块）时，绝不直接击穿接收线程导致整机重启：仅将目标物理块登记进 PeerQuarantine 持有额外引用禁止复用，当前请求无缝降级为本地 Prefill 重算；若隔离块数超池容量 1/16 则自动熔断暂停该节点远端读并告警。",
+      log: "[ERROR] UncertainReadError on dst_block_ids=[714, 715]\n[QUARANTINE] Pinning [714, 715] in PeerQuarantine (forbid BlockPool reuse)\n[FALLBACK] Request req-4021 downgraded to local recompute (HTTP 200)\n[HEALTH] quarantined_ratio = 2 / 40960 (< 1/16 circuit breaker)"
+    }
+  ];
+
+  var cur = 0;
+  var actRow = document.getElementById("actRow");
+  var kpiRow = document.getElementById("kpiRow");
+  var shardGrid = document.getElementById("shardGrid");
+
+  function render() {
+    var m = MODES[cur];
+    actRow.innerHTML = "";
+    MODES.forEach(function(item, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (i === cur ? " active" : "");
+      b.textContent = item.btn;
+      b.addEventListener("click", function() { cur = i; render(); });
+      actRow.appendChild(b);
+    });
+
+    kpiRow.innerHTML = m.kpis.map(function(k) {
+      return '<div class="kpi"><strong>' + k[0] + '</strong><span>' + k[1] + '</span></div>';
+    }).join("");
+
+    shardGrid.innerHTML = m.shardStates.map(function(st, idx) {
+      var cls = st === "down" ? " down" : (st === "heal" ? " heal" : "");
+      var txt = st === "down" ? "DISCONNECTED (保守降级)" : (st === "heal" ? "REBUILDING (4096 分块)" : "HEALTHY (Exclusive 正常)");
+      return '<div class="shard' + cls + '"><strong>Shard-' + idx + '</strong><div>' + txt + '</div></div>';
+    }).join("");
+
+    document.getElementById("scTitle").textContent = m.title;
+    document.getElementById("scDesc").textContent = m.desc;
+    document.getElementById("scLog").textContent = m.log;
+  }
+
+  render();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var curT = document.documentElement.getAttribute("data-theme");
+    var isDark = curT === "dark" || (!curT && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>04 · Decode 闲置借出（WAKEUP 按需 Pin）与异构 Triton 重排交互图</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --purple: #7c3aed; --purple-soft: #f5f3ff; --red: #dc2626; --red-soft: #fef2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .steps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .stage { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .flow { stroke-dasharray: 7 5; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .box h3 { margin: 0 0 6px; font-size: 14px; }
+  .pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; margin: 4px 6px 0 0; }
+  .p-ok { background: var(--green-soft); color: var(--green); }
+  .p-err { background: var(--red-soft); color: var(--red); }
+  .p-info { background: var(--accent-soft); color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="03_session_retention.html">← 上一篇</a>
+      <a class="btn" href="../04_decode_hbm_lending_and_hetero_repack.md">阅读本文 (.md)</a>
+      <a class="btn" href="05_decode_offload.html">下一篇：Decode 四重过滤卸载 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>04 · Decode 闲置借出（WAKEUP &lt;1ms 按需 Pin）与异构 TP4/PCP1 → TP1/PCP8 融合 Triton 重排</h1>
+  <p class="sub">逐步点击 5 个执行阶段，查看 Decode 如何零计算零阻塞借出生成块，并切换查看 64 卡实机修复的两个关键生产坑（SWA 块对齐 &amp; UB Tile 调优）。</p>
+
+  <div class="steps" id="steps"></div>
+
+  <div class="card">
+    <svg id="svg" class="stage" viewBox="0 0 920 320" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="grid2">
+      <div class="box">
+        <h3 id="stTitle"></h3>
+        <p id="stDesc" style="margin:0;color:var(--muted)"></p>
+      </div>
+      <div class="box">
+        <h3>64 卡实机异构精度修复开关（点击对比）</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <button class="btn active" id="fixOn" type="button">修复后（生产稳态）</button>
+          <button class="btn" id="fixOff" type="button">修复前（原始默认参数）</button>
+        </div>
+        <div id="fixInfo" style="font-size:12.5px;color:var(--muted)"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var STEPS = [
+    {
+      label: "1. Turn-1 生成与无锁登记",
+      title: "Decode 端生成 Turn-1 回答，PlacementPoller 无锁登记已完结块",
+      desc: "Decode 完成回复后，生成的 KV 块引用归零进入 APC（origin='local_compute'）。后台 PlacementPoller 无锁扫描新增块，通过 ZMQ 发布给 Prefill PlacementTable，Decode 推理主线程零阻塞、零额外 HBM 预占。",
+      hl: "d", arrow: "M 270 110 L 385 110", aColor: "#7c3aed", aLabel: "无锁 PlacementPoller 发布块目录"
+    },
+    {
+      label: "2. Turn-2 查表 + Gate 检查",
+      title: "Prefill 收到 Turn-2 多轮请求，O(1) 命中 Decode 块并发送 reserve",
+      desc: "Prefill 收到包含 Turn-1 输出的新一轮请求后，直接在本地 PlacementTable 命中目标 Decode rank。发送 ZMQ reserve；Decode 仅在 DecodeLender.gate_open()==True（或 Host 域 host_gate 放行）时才接受借用请求，保护高负载 Decode ITL。",
+      hl: "g", arrow: "M 650 110 L 520 110", aColor: "#2563eb", aLabel: "O(1) 命中 → ZMQ reserve"
+    },
+    {
+      label: "3. WAKEUP <1ms 按需 Pin",
+      title: "EngineCoreProc.WAKEUP <1ms 唤醒调度线程，瞬时按需 Pin 目标物理块",
+      desc: "传统方案需在 Decode 预留固定窗口 Pin，浪费稀缺 HBM。在 vLLM V1 Core 原生合入 EngineCoreRequestType.WAKEUP 后，哪怕 Decode 处于 0 活跃请求空闲期，也能在 <1ms 内唤醒调度线程处理 ControlInbox，仅对本次被借的块瞬时 Pin，不触发空跑 NPU step。",
+      hl: "w", arrow: "M 455 155 L 235 190", aColor: "#d97706", aLabel: "WAKEUP <1ms → ControlInbox 按需 Pin"
+    },
+    {
+      label: "4. 原生格式异步 RDMA/HCCS 拉取",
+      title: "Prefill 直拉 Decode 原生布局 (TP4, PCP1) 至 _StageSlot",
+      desc: "Decode 端不做任何 Transpose、Concat 或计算！Prefill 的 2 个双缓冲 _StageSlot（可配至 4）通过 Mooncake TE / HIXL 异步拉取 Decode 4 个 TP rank 的分片数据（含 Partial Summary 尾块），实现传输与算子重排流水线重叠。",
+      hl: "s", arrow: "M 270 220 L 420 220", aColor: "#059669", aLabel: "零计算原生拉取异构布局 (TP4, PCP1)"
+    },
+    {
+      label: "5. 融合 Triton 异构重排 + 立即释放 Pin",
+      title: "Prefill 在 _StageSlot 完成融合 Triton 解包写入目标布局 (TP1, PCP8)",
+      desc: "Prefill 端调用融合 Triton 内核一次性把 Decode (TP4, PCP1) 原生分片重排写入目标 (TP1, PCP8) HBM 块，随后发送 ZMQ release 立即解除 Decode Pin。64 卡实机闭环 Turn-2 命中 98.4%，greedy SHA-256 100% 比特级一致！",
+      hl: "p", arrow: "M 605 220 L 705 220", aColor: "#059669", aLabel: "融合 Triton 重排 → 写入 P HBM + release Pin"
+    }
+  ];
+
+  var curStep = 0;
+  var fixed = true;
+  var stepsEl = document.getElementById("steps");
+  var svgEl = document.getElementById("svg");
+  var fixOn = document.getElementById("fixOn");
+  var fixOff = document.getElementById("fixOff");
+  var fixInfo = document.getElementById("fixInfo");
+
+  function render() {
+    var st = STEPS[curStep];
+    stepsEl.innerHTML = "";
+    STEPS.forEach(function(item, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (i === curStep ? " active" : "");
+      b.textContent = item.label;
+      b.addEventListener("click", function() { curStep = i; render(); });
+      stepsEl.appendChild(b);
+    });
+
+    function boxStyle(key) {
+      if (st.hl === key) return 'fill="rgba(37,99,235,0.16)" stroke="#2563eb" stroke-width="2.5"';
+      return 'fill="rgba(148,163,184,0.10)" stroke="#64748b" stroke-width="1.5"';
+    }
+
+    svgEl.innerHTML =
+      '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' + st.aColor + '"/></marker></defs>' +
+      '<rect x="25" y="45" width="245" height="225" rx="12" ' + boxStyle("d") + '/>' +
+      '<text x="42" y="72" fill="currentColor" font-size="14" font-weight="700">Decode 节点（TP4, PCP1）</text>' +
+      '<text x="42" y="94" fill="#64748b" font-size="11.5">• 布局：原生混合注意力 (MQA + SWA + Summary)</text>' +
+      '<text x="42" y="114" fill="#64748b" font-size="11.5">• 零计算 / 零重排 / 零常驻预 Pin</text>' +
+      '<rect x="42" y="155" width="210" height="44" rx="8" ' + boxStyle("w") + '/>' +
+      '<text x="54" y="176" fill="currentColor" font-size="12" font-weight="700">ControlInbox + WAKEUP (&lt;1ms)</text>' +
+      '<text x="54" y="192" fill="#d97706" font-size="11">按需 Pin → 读完立刻 release</text>' +
+      '<rect x="42" y="210" width="210" height="46" rx="8" fill="rgba(5,150,105,0.12)" stroke="#059669"/>' +
+      '<text x="54" y="230" fill="#059669" font-size="12" font-weight="700">Decode 原生 KV 块 (HBM/DRAM)</text>' +
+      '<text x="54" y="246" fill="#64748b" font-size="11">含 Partial Summary 尾块</text>' +
+
+      '<rect x="385" y="55" width="135" height="100" rx="10" ' + boxStyle("g") + '/>' +
+      '<text x="398" y="82" fill="currentColor" font-size="12.5" font-weight="700">PlacementTable</text>' +
+      '<text x="398" y="102" fill="#64748b" font-size="11">+ DecodeLender</text>' +
+      '<text x="398" y="122" fill="#7c3aed" font-size="11" font-weight="700">双域 Gate 保护</text>' +
+      '<text x="398" y="140" fill="#059669" font-size="11">ITL 劣化 &lt; 2%</text>' +
+
+      '<rect x="420" y="185" width="185" height="85" rx="10" ' + boxStyle("s") + '/>' +
+      '<text x="434" y="210" fill="currentColor" font-size="12.5" font-weight="700">_StageSlot 双缓冲</text>' +
+      '<text x="434" y="230" fill="#059669" font-size="11.5" font-weight="700">融合 Triton Repack</text>' +
+      '<text x="434" y="248" fill="#64748b" font-size="11">TP4/PCP1 → TP1/PCP8</text>' +
+      '<text x="434" y="263" fill="#2563eb" font-size="10.5">UB tile=' + (fixed ? '安全上限 (0 fallback)' : '过大 (UB 溢出回退!)') + '</text>' +
+
+      '<rect x="650" y="45" width="245" height="225" rx="12" ' + boxStyle("p") + '/>' +
+      '<text x="668" y="72" fill="currentColor" font-size="14" font-weight="700">Prefill 节点（TP1, PCP8）</text>' +
+      '<text x="668" y="94" fill="#64748b" font-size="11.5">• 目标布局：PCP8 序列分片布局</text>' +
+      '<text x="668" y="114" fill="#64748b" font-size="11.5">• SWA 块校验=' + (fixed ? '对齐实际块尺寸 ✓' : '默认 64 错配拒绝!') + '</text>' +
+      '<rect x="668" y="185" width="210" height="72" rx="8" fill="rgba(37,99,235,0.12)" stroke="#2563eb"/>' +
+      '<text x="680" y="208" fill="#2563eb" font-size="12" font-weight="700">Prefill HBM 目标块</text>' +
+      '<text x="680" y="226" fill="#64748b" font-size="11">跳过 Turn-1 输出全量重算</text>' +
+      '<text x="680" y="244" fill="#059669" font-size="11" font-weight="700">闭环命中 91.4%–98.4%</text>' +
+
+      '<path d="' + st.arrow + '" fill="none" stroke="' + st.aColor + '" stroke-width="3.2" class="flow" marker-end="url(#arr)"/>' +
+      '<text x="300" y="302" fill="' + st.aColor + '" font-size="12.5" font-weight="700">当前阶段：' + st.aLabel + '</text>';
+
+    document.getElementById("stTitle").textContent = st.title;
+    document.getElementById("stDesc").textContent = st.desc;
+
+    fixOn.className = "btn" + (fixed ? " active" : "");
+    fixOff.className = "btn" + (!fixed ? " active" : "");
+    if (fixed) {
+      fixInfo.innerHTML =
+        '<span class="pill p-ok">owner_rejections_domain = 0</span>' +
+        '<span class="pill p-ok">Triton scatter fallback = 0</span>' +
+        '<span class="pill p-info">64 卡真权重全绿</span>' +
+        '<p style="margin:8px 0 0">① 将 SWA 块校验参数动态对齐到引擎实际 SWA block size，彻底消除跨机域名错配拒收；② 下调 <code>_HETERO_NHD_SCATTER_MAX_TILE_ELEMS</code> 至 NPU 片上 Unified Buffer 安全上限内，消除 Triton 慢速 fallback。</p>';
+    } else {
+      fixInfo.innerHTML =
+        '<span class="pill p-err">owner_rejections_domain 暴涨</span>' +
+        '<span class="pill p-err">NPU UB overflow 触发回退</span>' +
+        '<p style="margin:8px 0 0">修复前：① Decode 侧实际 SWA 块尺寸与 peer_l1 默认 64 校验不一致导致大量 <code>owner_rejections_domain</code>；② Triton hetero NHD scatter tile 过大撑爆 NPU 片上 UB，被迫回退慢速路径。</p>';
+    }
+  }
+
+  fixOn.addEventListener("click", function() { fixed = true; render(); });
+  fixOff.addEventListener("click", function() { fixed = false; render(); });
+  render();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

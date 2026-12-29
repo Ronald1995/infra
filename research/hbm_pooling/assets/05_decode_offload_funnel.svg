@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-label="Decode Session-Aware Eviction Offload 4-Stage Funnel and dl2 Active GC">
+  <style>
+    :root {
+      --bg: #ffffff; --card: #f8fafc; --sub: #ffffff; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --blue: #2563eb; --green: #059669;
+      --amber: #d97706; --rose: #e11d48; --purple: #7c3aed;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --card: #161b22; --sub: #0d1117; --border: #30363d;
+        --fg: #e6edf3; --muted: #8b949e; --blue: #58a6ff; --green: #3fb950;
+        --amber: #d29922; --rose: #f85149; --purple: #a371f7;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); } .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.15s linear infinite; }
+  </style>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--amber)"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--rose)"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--blue)"/></marker>
+  </defs>
+
+  <rect width="920" height="350" rx="12" class="bg" />
+  <text x="20" y="28" class="title">Decode 会话感知驱逐卸载：四重过滤漏斗（削减 99.1% 无效写）+ 双向引用计数 dl2: 主动回收</text>
+  <text x="20" y="46" class="muted">关闭 save_decode_cache=True，仅在临驱逐前沿异步下沉高价值活跃 local_compute 块，并在会话结束或 0.78 水位精准回收</text>
+
+  <!-- Left: 4-Stage Admission Funnel -->
+  <rect x="20" y="64" width="446" height="266" rx="10" class="card" />
+  <rect x="20" y="64" width="6" height="266" rx="3" fill="var(--amber)" />
+  <text x="36" y="86" class="h2">1. 临驱逐前沿四重过滤漏斗（DecodeEvictionOffloader）</text>
+
+  <!-- Stage 1 -->
+  <rect x="36" y="100" width="414" height="44" rx="7" class="sub" stroke="var(--blue)" />
+  <text x="46" y="118" class="lbl" fill="var(--blue)">① 来源校验：ref_cnt==0 &amp; ready &amp; origin=="local_compute"</text>
+  <text x="46" y="135" class="muted">跳过全部 pd_import 提示词块（0 重复写）及运行中请求</text>
+
+  <!-- Stage 2 -->
+  <rect x="52" y="154" width="382" height="44" rx="7" class="sub" stroke="var(--purple)" />
+  <text x="62" y="172" class="lbl" fill="var(--purple)">② 跨池查重：!PlacementTable.has_full_copy(key)</text>
+  <text x="62" y="189" class="muted">Prefill 已经借走并持有的块直接跳过（实测拦截 1,083 块）</text>
+
+  <!-- Stage 3 -->
+  <rect x="68" y="208" width="350" height="44" rx="7" class="sub" stroke="var(--green)" />
+  <text x="78" y="226" class="lbl" fill="var(--green)">③ Session 过滤：SessionRetentionTracker.is_offload_eligible</text>
+  <text x="78" y="243" class="muted">拦截 session_ended / TTL 过期 / 1-Turn 冷单轮（拦截 1,127 块）</text>
+
+  <!-- Stage 4 -->
+  <rect x="84" y="262" width="318" height="54" rx="7" fill="var(--amber)" fill-opacity="0.16" stroke="var(--amber)" />
+  <text x="94" y="281" class="lbl" fill="var(--amber)">④ 门控 + 反压：gate_open &amp; Mooncake DRAM &lt; 84%</text>
+  <text x="94" y="298" class="muted">仅留极少高价值块异步原生布局 PUT → dl2:</text>
+  <text x="94" y="311" class="lbl" fill="var(--green)">实测有效写仅 21/2,231 块（无效 PUT 削减 99.1%！）</text>
+
+  <!-- Right Top: Bidirectional RefCount GC -->
+  <rect x="504" y="64" width="396" height="132" rx="10" class="card" />
+  <rect x="504" y="64" width="6" height="132" rx="3" fill="var(--rose)" />
+  <text x="520" y="86" class="h2">2. DecodeL2Registry 双向引用计数 &amp; 主动回收</text>
+  <rect x="520" y="98" width="366" height="86" rx="7" class="sub" stroke="var(--rose)" />
+  <text x="530" y="116" class="lbl">key ↔ set[session_key]（防多分支共享前缀误删）</text>
+  <text x="530" y="134" class="muted">• session_ended=True：移除引用，仅 ref_cnt==0 时立即 batch_remove</text>
+  <text x="530" y="151" class="muted">• 0.78 水位 GC：优先清 TTL 过期 / D 本地仍存活 / P 已有副本</text>
+  <text x="530" y="168" class="muted">• MQA / Summary 全局键仅 tp_rank==0 发删，避免 4x 删除放大</text>
+
+  <!-- Right Bottom: Liveness Decoupling & Batched Read -->
+  <rect x="504" y="208" width="396" height="122" rx="10" class="card" />
+  <rect x="504" y="208" width="6" height="122" rx="3" fill="var(--green)" />
+  <text x="520" y="230" class="h2">3. 活性解耦 + 10x 批读（Prefill 无缝命中 dl2:）</text>
+  <rect x="520" y="242" width="366" height="76" rx="7" class="sub" stroke="var(--green)" />
+  <text x="530" y="260" class="lbl" fill="var(--green)">DECODE_L2_GEN = -1 &amp; HybridLookup 确定性直查</text>
+  <text x="530" y="277" class="muted">• Decode 满载关 Gate 或重启后，Prefill 仍直接查 Mooncake dl2:</text>
+  <text x="530" y="294" class="muted">• 32 MiB 批量 GET + 4 子页 Summary 去重 (-75% GET) + 融合 Triton</text>
+  <text x="530" y="310" class="muted">• 1200s 长流叠加实测：+13.6% 完成数 · TTFT -18.2% · ITL -11.8%</text>
+
+  <!-- Connecting arrows -->
+  <path d="M 402 288 L 502 146" fill="none" stroke="var(--amber)" stroke-width="2.4" class="dash" marker-end="url(#aa)" />
+  <path d="M 402 288 L 502 276" fill="none" stroke="var(--green)" stroke-width="2.4" class="dash" marker-end="url(#ag)" />
+</svg>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>02 · Exclusive HBM-L2 池化与三层水位去重 GC 交互原理图</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .slider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 12px; }
+  input[type="range"] { flex: 1; min-width: 220px; accent-color: var(--accent); }
+  .gauge-wrap { position: relative; height: 34px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; margin: 10px 0 8px; }
+  .gauge-fill { height: 100%; transition: width .2s, background .2s; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; color: #fff; font-weight: 800; font-size: 12px; }
+  .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .65; }
+  .mark-lbls { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }
+  .tier-card { border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface-2); transition: all .2s; }
+  .tier-card.on-green { border-color: var(--green); background: var(--green-soft); }
+  .tier-card.on-amber { border-color: var(--amber); background: var(--amber-soft); }
+  .tier-card.on-red { border-color: var(--red); background: var(--red-soft); }
+  .tier-card h3 { margin: 0 0 6px; font-size: 13.5px; }
+  .tier-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .queue-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+  .blk { padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; border: 1.5px solid; min-width: 92px; text-align: center; }
+  .blk-empty { background: var(--surface-2); border-color: #94a3b8; color: var(--muted); }
+  .blk-dup { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
+  .blk-uniq { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .log { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="01_router_hint.html">← 上一篇</a>
+      <a class="btn" href="../02_exclusive_hbm_l2_and_three_tier_gc.md">阅读本文 (.md)</a>
+      <a class="btn" href="03_session_retention.html">下一篇：Session 感知淘汰 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>02 · Exclusive HBM-L2 池化、原生三段式 BlockPool 与三层水位主动去重</h1>
+  <p class="sub">拖动下方 Mooncake DRAM 水位滑块，并点击“模拟 HBM 淘汰块”按钮，观察 Lazy Last-Copy 写回与 0.78/0.65 → 0.84 → 0.88 三层水位的协同机制。</p>
+
+  <section class="panel">
+    <div class="slider-row">
+      <strong>Mooncake DRAM 占用水位：</strong>
+      <input type="range" id="wmSlider" min="20" max="96" value="79">
+      <span id="wmText" style="font-weight:800;font-size:18px;min-width:56px;color:var(--accent)">79%</span>
+      <button class="btn" id="btnNormal" type="button">稳态 (55%)</button>
+      <button class="btn" id="btnTier1" type="button">第 1 层去重 (80%)</button>
+      <button class="btn" id="btnTier2" type="button">第 2 层反压 (85%)</button>
+      <button class="btn" id="btnTier3" type="button">第 3 层红线 (90%)</button>
+    </div>
+
+    <div class="gauge-wrap">
+      <div class="gauge-fill" id="gaugeFill">79%</div>
+      <div class="mark" style="left:65%" title="65% 去重解除"></div>
+      <div class="mark" style="left:78%" title="78% Tier-1 去重触发"></div>
+      <div class="mark" style="left:84%" title="84% Tier-2 D 反压停写"></div>
+      <div class="mark" style="left:88%" title="88% Tier-3 MC 兜底淘汰"></div>
+    </div>
+    <div class="mark-lbls">
+      <span>0%</span>
+      <span>65% (解除去重)</span>
+      <span>78% (Tier-1 无损去重)</span>
+      <span>84% (Tier-2 D 停写)</span>
+      <span>88% (Tier-3 MC 红线)</span>
+      <span>100%</span>
+    </div>
+
+    <div class="grid3">
+      <div class="tier-card" id="t1Card">
+        <h3>第 1 层：0.78 触发 / 0.65 解除</h3>
+        <p id="t1Desc">P/D 联合无损去重：优先删 P 侧 HBM 仍存活的 L2 冗余副本 + D 侧 TTL 过期/已有全副本的 dl2: 冗余块，抢在盲删前留出 10% 缓冲带。</p>
+      </div>
+      <div class="tier-card" id="t2Card">
+        <h3>第 2 层：0.84 触发反压</h3>
+        <p id="t2Desc">Decode 侧 DecodeEvictionOffloader 立即暂停新增 dl2: PUT，只保留 Prefill Exclusive 的最后一副本应急落盘通道。</p>
+      </div>
+      <div class="tier-card" id="t3Card">
+        <h3>第 3 层：0.88 (64卡) / 0.90 (32卡)</h3>
+        <p id="t3Desc">Mooncake Master 兜底 LRU 盲删红线。因前两层已提前消峰，64 卡实测稳态 master_successful_evictions_total = 0。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="slider-row" style="justify-content:space-between">
+      <div>
+        <strong>原生 <code>vllm/v1/core/block_pool.py</code> 三段式空闲淘汰队列（队头先淘汰 → 队尾最晚淘汰）</strong>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="btnEvict" type="button">模拟分配压力：淘汰队头 1 块</button>
+        <button class="btn" id="btnResetQ" type="button">重置队列</button>
+      </div>
+    </div>
+    <div class="queue-bar" id="queueBar"></div>
+    <div class="log" id="evictLog"></div>
+  </section>
+</div>
+
+<script>
+(function() {
+  var slider = document.getElementById("wmSlider");
+  var wmText = document.getElementById("wmText");
+  var gaugeFill = document.getElementById("gaugeFill");
+  var t1Card = document.getElementById("t1Card");
+  var t2Card = document.getElementById("t2Card");
+  var t3Card = document.getElementById("t3Card");
+  var queueBar = document.getElementById("queueBar");
+  var evictLog = document.getElementById("evictLog");
+
+  var INIT_QUEUE = [
+    { id: "B0", cls: "empty", label: "B0 未哈希空块", copies: 0, note: "直接复用，0 写回、0 延迟" },
+    { id: "B1", cls: "empty", label: "B1 未哈希空块", copies: 0, note: "直接复用，0 写回、0 延迟" },
+    { id: "B2", cls: "dup", label: "B2 重复块 (P1有副本)", copies: 2, note: "Directory 确认集群仍有其他 HBM 副本 → 直接丢弃，0 Mooncake PUT！" },
+    { id: "B3", cls: "dup", label: "B3 重复块 (已落盘L2)", copies: 2, note: "已存在副本 / L2 备份 → 优先淘汰，0 重复写回！" },
+    { id: "B4", cls: "uniq", label: "B4 独有块 (唯一副本)", copies: 1, note: "最后一份集群副本 → 触发 Exclusive Lazy Last-Copy 写回 Mooncake L2！" },
+    { id: "B5", cls: "uniq", label: "B5 独有块 (唯一副本)", copies: 1, note: "最后一份集群副本 → 仅在真实 allocation_shortfall > 0 时才刷盘！" }
+  ];
+  var queue = INIT_QUEUE.slice();
+  var stats = { zeroPut: 0, lazyPut: 0 };
+
+  function updateGauge() {
+    var v = parseInt(slider.value, 10);
+    wmText.textContent = v + "%";
+    gaugeFill.style.width = v + "%";
+    gaugeFill.textContent = v + "%";
+
+    t1Card.className = "tier-card";
+    t2Card.className = "tier-card";
+    t3Card.className = "tier-card";
+
+    if (v >= 88) {
+      gaugeFill.style.background = "#dc2626";
+      t1Card.classList.add("on-amber");
+      t2Card.classList.add("on-amber");
+      t3Card.classList.add("on-red");
+    } else if (v >= 84) {
+      gaugeFill.style.background = "#d97706";
+      t1Card.classList.add("on-amber");
+      t2Card.classList.add("on-amber");
+    } else if (v >= 78) {
+      gaugeFill.style.background = "#059669";
+      t1Card.classList.add("on-green");
+    } else {
+      gaugeFill.style.background = "#2563eb";
+    }
+  }
+
+  function renderQueue(lastMsg) {
+    queueBar.innerHTML = "";
+    if (queue.length === 0) {
+      queueBar.innerHTML = '<div style="font-size:13px;color:var(--muted)">队列已全部模拟淘汰，点击「重置队列」重新演练。</div>';
+    } else {
+      queue.forEach(function(b, i) {
+        var el = document.createElement("div");
+        el.className = "blk blk-" + b.cls;
+        el.innerHTML = (i === 0 ? "▶ 队头<br>" : "") + b.label;
+        queueBar.appendChild(el);
+      });
+    }
+    evictLog.textContent = (lastMsg || "初始状态：原生 BlockPool.free_blocks() 严格保持 [未哈希空块 → 重复缓存块 → 独有缓存块] 顺序；仅当独有块被迫淘汰时才触发 Lazy Last-Copy 写回。") +
+      "\n累计统计：0-PUT 无损淘汰 = " + stats.zeroPut + " 块 | Exclusive 唯一副本懒写 = " + stats.lazyPut + " 块 | 64 卡实测 master_metrics_url 显式指向 :19103/metrics。";
+  }
+
+  slider.addEventListener("input", updateGauge);
+  document.getElementById("btnNormal").addEventListener("click", function() { slider.value = 55; updateGauge(); });
+  document.getElementById("btnTier1").addEventListener("click", function() { slider.value = 80; updateGauge(); });
+  document.getElementById("btnTier2").addEventListener("click", function() { slider.value = 85; updateGauge(); });
+  document.getElementById("btnTier3").addEventListener("click", function() { slider.value = 90; updateGauge(); });
+
+  document.getElementById("btnEvict").addEventListener("click", function() {
+    if (queue.length === 0) return;
+    var blk = queue.shift();
+    if (blk.cls === "uniq") { stats.lazyPut++; } else { stats.zeroPut++; }
+    renderQueue("淘汰 [" + blk.label + "] → " + blk.note);
+  });
+  document.getElementById("btnResetQ").addEventListener("click", function() {
+    queue = INIT_QUEUE.slice();
+    stats = { zeroPut: 0, lazyPut: 0 };
+    renderQueue();
+  });
+
+  updateGauge();
+  renderQueue();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

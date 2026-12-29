@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-label="Exclusive HBM-L2 Deduplication and 3-Tier Watermark GC">
+  <style>
+    :root {
+      --bg: #ffffff; --card: #f8fafc; --sub: #ffffff; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --blue: #2563eb; --green: #059669;
+      --amber: #d97706; --rose: #e11d48; --purple: #7c3aed;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --card: #161b22; --sub: #0d1117; --border: #30363d;
+        --fg: #e6edf3; --muted: #8b949e; --blue: #58a6ff; --green: #3fb950;
+        --amber: #d29922; --rose: #f85149; --purple: #a371f7;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bg { fill: var(--bg); } .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+    .sub { fill: var(--sub); stroke: var(--border); stroke-width: 1.2; }
+    .title { fill: var(--fg); font-size: 15px; font-weight: 700; }
+    .h2 { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .lbl { fill: var(--fg); font-size: 12px; font-weight: 600; }
+    .muted { fill: var(--muted); font-size: 11.5px; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    @keyframes wmWave { 0%,100% { width: 175px; } 50% { width: 222px; } }
+    .dash { stroke-dasharray: 8 6; animation: flow 1.15s linear infinite; }
+    .wm-bar { animation: wmWave 4.5s ease-in-out infinite; }
+  </style>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--green)"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--amber)"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="var(--rose)"/></marker>
+  </defs>
+
+  <rect width="920" height="350" rx="12" class="bg" />
+  <text x="20" y="28" class="title">Exclusive HBM-L2 去重（Lazy Last-Copy Writeback）与 P/D 统一三层水位 GC</text>
+  <text x="20" y="46" class="muted">改变“每次 Prefill 写穿 Mooncake”的 2x–4x 重复存储：仅在最后一份 HBM 副本临近驱逐时下沉，并在 0.78 水位抢先无损去重消除盲删</text>
+
+  <!-- Left: BlockPool Eviction Order -->
+  <rect x="20" y="64" width="384" height="266" rx="10" class="card" />
+  <text x="32" y="86" class="h2">1. vLLM 原生 BlockPool 三段式淘汰序</text>
+
+  <text x="32" y="108" class="muted">Free Block Queue（队头优先分配/淘汰 → 队尾最晚淘汰）：</text>
+  <rect x="32" y="118" width="106" height="44" rx="6" fill="var(--blue)" fill-opacity="0.16" stroke="var(--blue)" />
+  <text x="85" y="137" text-anchor="middle" class="lbl" fill="var(--blue)">① 未哈希空块</text>
+  <text x="85" y="153" text-anchor="middle" class="muted">最优先复用</text>
+
+  <rect x="148" y="118" width="118" height="44" rx="6" fill="var(--amber)" fill-opacity="0.16" stroke="var(--amber)" />
+  <text x="207" y="137" text-anchor="middle" class="lbl" fill="var(--amber)">② 重复副本块</text>
+  <text x="207" y="153" text-anchor="middle" class="muted">其他P已有→0写回</text>
+
+  <rect x="276" y="118" width="116" height="44" rx="6" fill="var(--green)" fill-opacity="0.18" stroke="var(--green)" />
+  <text x="334" y="137" text-anchor="middle" class="lbl" fill="var(--green)">③ 唯一独有块</text>
+  <text x="334" y="153" text-anchor="middle" class="muted">仅淘汰时写回L2</text>
+
+  <!-- Lazy Writeback Decision -->
+  <rect x="32" y="178" width="360" height="138" rx="8" class="sub" stroke="var(--green)" />
+  <text x="44" y="198" class="lbl" fill="var(--green)">Lazy Last-Copy Writeback（竞争门控）</text>
+  <text x="44" y="218" class="muted">• HBM 余量充足 (allocation_shortfall == 0)：</text>
+  <text x="56" y="234" class="lbl" fill="var(--green)">不触发刷盘 → 64 卡实测 Mooncake 占用 0.00 GiB！</text>
+  <text x="44" y="254" class="muted">• HBM 真正吃紧，问询 ShardedDirectory：</text>
+  <text x="56" y="270" class="muted">├─ 副本数 ≥ 2：直接释放本地 HBM，不写 Mooncake</text>
+  <text x="56" y="286" class="muted">└─ 唯一副本 (=1)：异步 PUT 到 Mooncake L2 再释放</text>
+  <text x="44" y="305" class="muted">• 实测收益：32 卡 CPU DRAM -50.8%，64 卡配额 -51.2%</text>
+
+  <!-- Right: 3-Tier Unified Mooncake Watermark -->
+  <rect x="446" y="64" width="454" height="266" rx="10" class="card" />
+  <text x="458" y="86" class="h2">2. Mooncake L2 统一三层内存水位阶梯</text>
+  <text x="458" y="104" class="muted">通过 master_metrics_url (:19103/metrics) 实时采样已用比例：</text>
+
+  <!-- Animated Watermark Gauge -->
+  <rect x="458" y="116" width="280" height="26" rx="6" class="sub" />
+  <rect x="458" y="116" height="26" rx="6" fill="var(--amber)" fill-opacity="0.45" class="wm-bar" />
+  <!-- Threshold ticks: 65%, 78%, 84%, 88% -->
+  <line x1="640" y1="112" x2="640" y2="146" stroke="var(--green)" stroke-width="2" />
+  <text x="640" y="159" text-anchor="middle" class="muted">65%</text>
+  <line x1="676" y1="112" x2="676" y2="146" stroke="var(--amber)" stroke-width="2" />
+  <text x="676" y="159" text-anchor="middle" class="lbl" fill="var(--amber)">78%</text>
+  <line x1="694" y1="112" x2="694" y2="146" stroke="var(--purple)" stroke-width="2" />
+  <text x="703" y="159" text-anchor="middle" class="lbl" fill="var(--purple)">84%</text>
+  <line x1="708" y1="112" x2="708" y2="146" stroke="var(--rose)" stroke-width="2" />
+  <text x="730" y="159" text-anchor="middle" class="lbl" fill="var(--rose)">88%</text>
+
+  <text x="748" y="133" class="lbl" fill="var(--amber)">动态水位监控</text>
+
+  <!-- Tier cards -->
+  <rect x="458" y="170" width="430" height="44" rx="7" class="sub" stroke="var(--amber)" />
+  <text x="468" y="188" class="lbl" fill="var(--amber)">Tier 1（0.78 触发 / 0.65 解除）：P/D 联合无损去重 GC</text>
+  <text x="468" y="205" class="muted">优先 batch_remove(force=True) 删 P-HBM 已有副本的 L2 块 &amp; D 过期/冗余 dl2:</text>
+
+  <rect x="458" y="222" width="430" height="44" rx="7" class="sub" stroke="var(--purple)" />
+  <text x="468" y="240" class="lbl" fill="var(--purple)">Tier 2（0.84）：Decode 侧反压停写</text>
+  <text x="468" y="257" class="muted">DecodeEvictionOffloader 立即暂停新增 dl2: PUT，把宝贵 L2 留给 P 唯一块</text>
+
+  <rect x="458" y="274" width="430" height="44" rx="7" class="sub" stroke="var(--rose)" />
+  <text x="468" y="292" class="lbl" fill="var(--rose)">Tier 3（0.88 / 0.90）：Mooncake Master 兜底红线</text>
+  <text x="468" y="309" class="muted">因 Tier 1 提前 10% 清空冗余，稳态 master_successful_evictions_total ≈ 0</text>
+
+  <!-- Connecting arrows -->
+  <path d="M 404 228 L 444 228" stroke="var(--amber)" stroke-width="2.5" class="dash" marker-end="url(#aa)" />
+  <text x="424" y="218" text-anchor="middle" class="muted">PUT</text>
+  <path d="M 446 270 L 406 270" stroke="var(--green)" stroke-width="2.2" class="dash" marker-end="url(#ag)" />
+  <text x="426" y="286" text-anchor="middle" class="muted">GC删冗余</text>
+</svg>
