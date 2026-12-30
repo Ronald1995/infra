@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>02 · Exclusive HBM-L2 池化与三层水位去重 GC 交互原理图</title>
+<title>02 · Exclusive HBM-L2 池化与三层水位主动去重</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -26,16 +26,16 @@
     --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
-  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
   .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
   .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  h1 { margin: 0 0 6px; font-size: 20px; }
-  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
-  .slider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 12px; }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  .slider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
   input[type="range"] { flex: 1; min-width: 220px; accent-color: var(--accent); }
   .gauge-wrap { position: relative; height: 34px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; margin: 10px 0 8px; }
   .gauge-fill { height: 100%; transition: width .2s, background .2s; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; color: #fff; font-weight: 800; font-size: 12px; }
@@ -50,27 +50,36 @@
   .tier-card h3 { margin: 0 0 6px; font-size: 13.5px; }
   .tier-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
   .queue-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
-  .blk { padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; border: 1.5px solid; min-width: 92px; text-align: center; }
+  .blk { padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; border: 1.5px solid; min-width: 105px; text-align: center; }
   .blk-empty { background: var(--surface-2); border-color: #94a3b8; color: var(--muted); }
   .blk-dup { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
   .blk-uniq { background: var(--green-soft); border-color: var(--green); color: var(--green); }
-  .log { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; }
+  .log { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+
+  .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
+  .prose p { margin: 0 0 10px; font-size: 14px; }
+  .prose ul, .prose ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .prose li { margin-bottom: 6px; }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .note { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav class="nav">
     <div class="nav-links">
-      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="index.html">← 返回总索引</a>
+      <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
       <a class="btn" href="01_router_hint.html">← 上一篇</a>
-      <a class="btn" href="../02_exclusive_hbm_l2_and_three_tier_gc.md">阅读本文 (.md)</a>
-      <a class="btn" href="03_session_retention.html">下一篇：Session 感知淘汰 →</a>
+      <a class="btn" href="../02_exclusive_hbm_l2_and_three_tier_gc.md" data-md="../02_exclusive_hbm_l2_and_three_tier_gc.md">阅读设计文档</a>
+      <a class="btn" href="03_session_retention.html">下一篇：03 会话感知驻留 →</a>
     </div>
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>02 · Exclusive HBM-L2 池化、原生三段式 BlockPool 与三层水位主动去重</h1>
-  <p class="sub">拖动下方 Mooncake DRAM 水位滑块，并点击“模拟 HBM 淘汰块”按钮，观察 Lazy Last-Copy 写回与 0.78/0.65 → 0.84 → 0.88 三层水位的协同机制。</p>
+  <h1>02 · Exclusive HBM-L2 池化、原生三段式队列与三层水位主动去重</h1>
+  <p class="sub">拖动共享 L2 内存水位滑块并点击模拟淘汰，观察三段式队列顺序、Lazy Last-Copy 写回与 0.78/0.65 → 0.84 → 0.88 三层水位的协同过程。</p>
 
   <section class="panel">
     <div class="slider-row">
@@ -86,40 +95,38 @@
     <div class="gauge-wrap">
       <div class="gauge-fill" id="gaugeFill">79%</div>
       <div class="mark" style="left:65%" title="65% 去重解除"></div>
-      <div class="mark" style="left:78%" title="78% Tier-1 去重触发"></div>
-      <div class="mark" style="left:84%" title="84% Tier-2 D 反压停写"></div>
-      <div class="mark" style="left:88%" title="88% Tier-3 MC 兜底淘汰"></div>
+      <div class="mark" style="left:78%" title="78% 第 1 层去重触发"></div>
+      <div class="mark" style="left:84%" title="84% 第 2 层 Decode 停写"></div>
+      <div class="mark" style="left:88%" title="88% 第 3 层 L2 兜底淘汰"></div>
     </div>
     <div class="mark-lbls">
       <span>0%</span>
       <span>65% (解除去重)</span>
       <span>78% (Tier-1 无损去重)</span>
-      <span>84% (Tier-2 D 停写)</span>
-      <span>88% (Tier-3 MC 红线)</span>
+      <span>84% (Tier-2 Decode 停写)</span>
+      <span>88% (Tier-3 L2 红线)</span>
       <span>100%</span>
     </div>
 
     <div class="grid3">
       <div class="tier-card" id="t1Card">
         <h3>第 1 层：0.78 触发 / 0.65 解除</h3>
-        <p id="t1Desc">P/D 联合无损去重：优先删 P 侧 HBM 仍存活的 L2 冗余副本 + D 侧 TTL 过期/已有全副本的 dl2: 冗余块，抢在盲删前留出 10% 缓冲带。</p>
+        <p>P/D 联合无损去重：优先清理集群 HBM 已有存活副本的内部前缀根冗余块（避开临淘汰叶子防反复重写），以及 Decode 侧已过期或已有全副本的 <code>dl2:</code> 块。</p>
       </div>
       <div class="tier-card" id="t2Card">
         <h3>第 2 层：0.84 触发反压</h3>
-        <p id="t2Desc">Decode 侧 DecodeEvictionOffloader 立即暂停新增 dl2: PUT，只保留 Prefill Exclusive 的最后一副本应急落盘通道。</p>
+        <p>Decode 侧 <code>DecodeEvictionOffloader</code> 立即暂停新增 <code>dl2:</code> PUT，把剩余带宽与空间留给 Prefill Exclusive 的最后一副本落盘通道。</p>
       </div>
       <div class="tier-card" id="t3Card">
         <h3>第 3 层：0.88 (64卡) / 0.90 (32卡)</h3>
-        <p id="t3Desc">Mooncake Master 兜底 LRU 盲删红线。因前两层已提前消峰，64 卡实测稳态 master_successful_evictions_total = 0。</p>
+        <p>Mooncake Master 兜底 LRU 淘汰红线。由于前两层已提前消峰并回落至 0.65，稳态下可将盲目淘汰次数压至接近或等于 0。</p>
       </div>
     </div>
   </section>
 
   <section class="panel">
     <div class="slider-row" style="justify-content:space-between">
-      <div>
-        <strong>原生 <code>vllm/v1/core/block_pool.py</code> 三段式空闲淘汰队列（队头先淘汰 → 队尾最晚淘汰）</strong>
-      </div>
+      <div><strong>原生 <code>vllm/v1/core/block_pool.py</code> 三段式空闲淘汰队列（队头先淘汰 → 队尾最晚淘汰）</strong></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" id="btnEvict" type="button">模拟分配压力：淘汰队头 1 块</button>
         <button class="btn" id="btnResetQ" type="button">重置队列</button>
@@ -128,10 +135,42 @@
     <div class="queue-bar" id="queueBar"></div>
     <div class="log" id="evictLog"></div>
   </section>
+
+  <article class="panel prose">
+    <h2>原理与工程设计说明</h2>
+
+    <h3>一、为什么 Inclusive 缓存会在高并发下造成内存和延迟双输</h3>
+    <p>默认外部 KV 池采用 Inclusive 模式：Prefill 每算完一批块，不管本机 HBM 够不够用，都会把 KV 同步或异步写一份到共享 CPU DRAM（Mooncake）。当集群有多台 Prefill 时，热前缀会在多个节点 HBM 和 CPU 池里并存多份，造成三个后果：CPU DRAM 配额消耗翻倍；高并发写流量挤占网络与 CPU 带宽；一旦 CPU 池触顶触发底层 LRU 盲删，后续轮次不得不整段重算。</p>
+
+    <h3>二、Exclusive 池化与 Lazy Last-Copy 写回</h3>
+    <p>Exclusive 模式将多机 HBM 视为共享 L1，共享 CPU DRAM 退居 L2，遵循三条规则：</p>
+    <ol>
+      <li><strong>计算完成不主动写 L2</strong>：新块生成后只登记在本地 HBM 与集群目录，不触发 Mooncake PUT。其他 Prefill 需要时，经由 Peer-L1 通过 HCCS/RDMA 直接读取。</li>
+      <li><strong>三段式空闲淘汰队列</strong>：在 <code>vllm/v1/core/block_pool.py</code> 原生加入 <code>eviction_order_policy</code>（<code>classify</code> / <code>on_reuse</code> / <code>reset</code>）与 <code>deprioritize_blocks</code>，把可淘汰的空闲块严格排成三段：<strong>未哈希空块 → 已有对端副本或已落盘 L2 的重复块 → 集群仅存一份的独有块</strong>。未开启策略时走原快路径，零额外开销，也消除了运行时 monkey-patch 的维护风险。</li>
+      <li><strong>仅最后一份副本被迫淘汰时懒写（Lazy Last-Copy）</strong>：淘汰到重复块时，目录确认其他节点仍有副本或 L2 已有备份，直接释放不写回；只有当集群里唯一一份 HBM 副本因真实分配缺口被迫腾挪时，才异步刷盘到 Mooncake L2。</li>
+    </ol>
+
+    <h3>三、三层水位阶梯与实机踩出的两个关键修正</h3>
+    <p>如果等到 Mooncake Master 到达 0.88–0.90 才触发底层 LRU，Master 并不知道哪些块在集群 HBM 里仍然存活，只能按时间盲删，往往误删刚落盘的唯一块。因此我们设置了 <code>0.78/0.65 → 0.84 → 0.88</code> 的三层缓冲阶梯，并在压测中修正了两个容易被忽略的实现问题：</p>
+    <ul>
+      <li><strong>修正 1：高水位去重只删内部前缀根块，避免叶子 <code>reput</code> 风暴</strong>。如果 0.78 去重把临近 HBM 淘汰前沿的叶子块从 L2 删掉，几秒后它被 HBM 挤出又得立刻重新 PUT 回 L2，形成反复删写的抖动。实测改为仅清理 <code>live_children &gt; 0</code>（仍在 HBM 活跃前缀树内部、短期不会被剥离）的冗余前缀根块，并避开最老一半的队列区间，才真正稳住了写流量。</li>
+      <li><strong>修正 2：<code>batch_remove(force=True)</code> 绕开 30 秒租约冲突与正确配置监控端口</strong>。Mooncake 写入后的默认租约期会拦截普通删除，导致主动去重删不掉；在 <code>store.py</code> 开启 <code>force=True</code> 跳过前置检查并解包底层批量删除后才正常释放空间。另外在 64 卡集群中，必须显式透传正确的 <code>master_metrics_url</code>（如 <code>:19103/metrics</code>），否则水位监控回退到默认端口采样失明，三层水位不会触发。</li>
+    </ul>
+
+    <div class="note">
+      <strong>与 08 篇的衔接：</strong>Exclusive 机制解决了「要不要写 L2」的问题，但在满 HBM 长稳态下，还必须配合「不能先删父前缀根块（叶子剥离）」以及「淘汰缓冲块保留本地哈希」才能不损失本机 L1 命中率，这部分细节展开在 <a href="08_prefix_safe_eviction_and_pin_modes.html">08 · 前缀安全淘汰与双 Pin 驻留路线</a>。
+    </div>
+  </article>
 </div>
 
 <script>
 (function() {
+  var isWeb = (location.protocol === "http:" || location.protocol === "https:");
+  document.querySelectorAll("a[data-md]").forEach(function(a) {
+    var md = a.getAttribute("data-md");
+    a.setAttribute("href", isWeb ? (md === "../README.md" ? "../" : md.replace(/\.md$/, "")) : md);
+  });
+
   var slider = document.getElementById("wmSlider");
   var wmText = document.getElementById("wmText");
   var gaugeFill = document.getElementById("gaugeFill");
@@ -142,12 +181,12 @@
   var evictLog = document.getElementById("evictLog");
 
   var INIT_QUEUE = [
-    { id: "B0", cls: "empty", label: "B0 未哈希空块", copies: 0, note: "直接复用，0 写回、0 延迟" },
-    { id: "B1", cls: "empty", label: "B1 未哈希空块", copies: 0, note: "直接复用，0 写回、0 延迟" },
-    { id: "B2", cls: "dup", label: "B2 重复块 (P1有副本)", copies: 2, note: "Directory 确认集群仍有其他 HBM 副本 → 直接丢弃，0 Mooncake PUT！" },
-    { id: "B3", cls: "dup", label: "B3 重复块 (已落盘L2)", copies: 2, note: "已存在副本 / L2 备份 → 优先淘汰，0 重复写回！" },
-    { id: "B4", cls: "uniq", label: "B4 独有块 (唯一副本)", copies: 1, note: "最后一份集群副本 → 触发 Exclusive Lazy Last-Copy 写回 Mooncake L2！" },
-    { id: "B5", cls: "uniq", label: "B5 独有块 (唯一副本)", copies: 1, note: "最后一份集群副本 → 仅在真实 allocation_shortfall > 0 时才刷盘！" }
+    { id: "B0", cls: "empty", label: "B0 未哈希空块", note: "直接复用，0 写回、0 延迟。" },
+    { id: "B1", cls: "empty", label: "B1 未哈希空块", note: "直接复用，0 写回、0 延迟。" },
+    { id: "B2", cls: "dup", label: "B2 重复块 (P1有副本)", note: "目录确认其他 Prefill 仍有 HBM 副本，直接释放，0 次 Mooncake PUT。" },
+    { id: "B3", cls: "dup", label: "B3 重复块 (L2已有备份)", note: "L2 已有副本，优先释放，不产生重复写回。" },
+    { id: "B4", cls: "uniq", label: "B4 独有叶子 (唯一副本)", note: "集群最后一份副本，触发 Exclusive Lazy Last-Copy 写回 Mooncake L2。" },
+    { id: "B5", cls: "uniq", label: "B5 独有叶子 (唯一副本)", note: "仅在真实分配缺口出现时按叶子顺序懒写刷盘。" }
   ];
   var queue = INIT_QUEUE.slice();
   var stats = { zeroPut: 0, lazyPut: 0 };
@@ -191,8 +230,8 @@
         queueBar.appendChild(el);
       });
     }
-    evictLog.textContent = (lastMsg || "初始状态：原生 BlockPool.free_blocks() 严格保持 [未哈希空块 → 重复缓存块 → 独有缓存块] 顺序；仅当独有块被迫淘汰时才触发 Lazy Last-Copy 写回。") +
-      "\n累计统计：0-PUT 无损淘汰 = " + stats.zeroPut + " 块 | Exclusive 唯一副本懒写 = " + stats.lazyPut + " 块 | 64 卡实测 master_metrics_url 显式指向 :19103/metrics。";
+    evictLog.textContent = (lastMsg || "初始状态：BlockPool 空闲队列按 [未哈希空块 → 已有副本块 → 独有块] 排序，只有独有块被迫淘汰时才触发 Lazy Last-Copy 写回。") +
+      "\n累计统计：0-PUT 无损释放 = " + stats.zeroPut + " 块 | 唯一副本懒写 L2 = " + stats.lazyPut + " 块";
   }
 
   slider.addEventListener("input", updateGauge);
@@ -205,7 +244,7 @@
     if (queue.length === 0) return;
     var blk = queue.shift();
     if (blk.cls === "uniq") { stats.lazyPut++; } else { stats.zeroPut++; }
-    renderQueue("淘汰 [" + blk.label + "] → " + blk.note);
+    renderQueue("淘汰 [" + blk.label + "] -> " + blk.note);
   });
   document.getElementById("btnResetQ").addEventListener("click", function() {
     queue = INIT_QUEUE.slice();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>03 · 会话感知 KV 驻留（SessionRetentionTracker）抗冷扫描仿真</title>
+<title>03 · 会话感知 KV 驻留与抗冷扫描</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -26,21 +26,21 @@
     --amber: #fbbf24; --amber-soft: #451a03; --red: #f87171; --red-soft: #450a0a;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 20px 18px 44px; }
-  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
   .btn:hover, .btn.primary { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  h1 { margin: 0 0 6px; font-size: 20px; }
-  .sub { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
   @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-  .panel h2 { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  .panel h2.sim-h { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
   .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
-  .slot { border-radius: 8px; padding: 9px 6px; text-align: center; font-size: 11.5px; font-weight: 700; border: 1.5px solid; transition: transform .2s; }
+  .slot { border-radius: 8px; padding: 9px 6px; text-align: center; font-size: 11.5px; font-weight: 700; border: 1.5px solid; }
   .s-agent { background: var(--purple-soft); border-color: var(--purple); color: var(--purple); }
   .s-warm { background: var(--green-soft); border-color: var(--green); color: var(--green); }
   .s-cold { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
@@ -48,67 +48,102 @@
   .stat-row { display: flex; justify-content: space-between; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
   .tiers { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
   @media (max-width: 760px) { .tiers { grid-template-columns: repeat(2, 1fr); } }
-  .tbox { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 11.5px; }
+  .tbox { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 11.5px; line-height: 1.5; }
   .tbox strong { display: block; margin-bottom: 3px; }
+
+  .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
+  .prose p { margin: 0 0 10px; font-size: 14px; }
+  .prose ul, .prose ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .prose li { margin-bottom: 6px; }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .note { background: var(--surface-2); border-left: 3px solid var(--purple); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav class="nav">
     <div class="nav-links">
-      <a class="btn" href="index.html">← 返回图谱总览</a>
+      <a class="btn" href="index.html">← 返回总索引</a>
+      <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
       <a class="btn" href="02_exclusive_gc.html">← 上一篇</a>
-      <a class="btn" href="../03_session_aware_kv_retention.md">阅读本文 (.md)</a>
-      <a class="btn" href="04_decode_lending.html">下一篇：Decode 借出与重排 →</a>
+      <a class="btn" href="../03_session_aware_kv_retention.md" data-md="../03_session_aware_kv_retention.md">阅读设计文档</a>
+      <a class="btn" href="04_decode_lending.html">下一篇：04 Decode 借出 →</a>
     </div>
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>03 · 会话感知 KV 驻留（SessionRetentionTracker）：抗突发冷扫描仿真</h1>
-  <p class="sub">反复点击「注入 1 波一次性冷扫描 (4 块)」，对比纯 LRU 与 6 级 Session-Aware（含 Cold-Backed 反转修复 + Tail-First）的 HBM 存活率差异。</p>
+  <h1>03 · 会话感知 KV 驻留（SessionRetentionTracker）与抗冷扫描</h1>
+  <p class="sub">反复点击「注入一次性冷扫描」，对比纯 LRU 与 6 级会话驻留策略在冷扫描冲击下的活跃多轮块存活情况。</p>
 
   <div class="controls">
     <button class="btn primary" id="btnScan" type="button">注入 1 波一次性冷扫描 (+4 块)</button>
     <button class="btn" id="btnEnd" type="button">结束 Agent-B 会话 (session_ended=True)</button>
-    <button class="btn" id="btnReset" type="button">重置实验</button>
+    <button class="btn" id="btnReset" type="button">重置仿真</button>
     <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;margin-left:auto">
       <input type="checkbox" id="chkInversion" checked>
-      开启 Cold-Backed 反转修复（单轮已落盘块归 T1 优先淘汰）
+      开启 Cold-Backed 反转修复（已落盘单轮冷块归入 T1 优先淘汰）
     </label>
   </div>
 
   <div class="grid2">
-    <section class="panel">
-      <h2><span>对照：纯 LRU（无 Session 感知）</span><span id="lruRate" style="color:var(--red)"></span></h2>
+    <section class="panel" style="margin-bottom:0">
+      <h2 class="sim-h"><span>对照：纯 LRU（无会话感知）</span><span id="lruRate" style="color:var(--red)"></span></h2>
       <div class="slots" id="lruSlots"></div>
-      <div class="stat-row"><span>Agent 活跃多轮块存活</span><strong id="lruAlive"></strong></div>
+      <div class="stat-row"><span>活跃多轮 Agent 块存活</span><strong id="lruAlive"></strong></div>
     </section>
 
-    <section class="panel">
-      <h2><span>方案：6 级 SessionRetentionTracker</span><span id="sesRate" style="color:var(--green)"></span></h2>
+    <section class="panel" style="margin-bottom:0">
+      <h2 class="sim-h"><span>方案：6 级 SessionRetentionTracker</span><span id="sesRate" style="color:var(--green)"></span></h2>
       <div class="slots" id="sesSlots"></div>
-      <div class="stat-row"><span>Agent 活跃多轮块存活</span><strong id="sesAlive"></strong></div>
+      <div class="stat-row"><span>活跃多轮 Agent 块存活</span><strong id="sesAlive"></strong></div>
     </section>
   </div>
 
   <section class="panel">
-    <h2 style="margin-bottom:4px">6 级淘汰优先级阶梯（T0 最先淘汰 → T5 最晚淘汰；同层内 Tail-First 保留公共前缀头块）</h2>
+    <h2 class="sim-h" style="margin-bottom:6px">6 级淘汰优先级阶梯（T0 最先淘汰 → T5 最晚淘汰；同层内 Tail-First 保留公共前缀头）</h2>
     <div class="tiers">
       <div class="tbox"><strong style="color:var(--muted)">T0 最先淘汰</strong>已结束会话 / 过期单轮 / 重复冷块</div>
-      <div class="tbox"><strong style="color:var(--amber)">T1 Cold-Backed</strong>已落盘 L2 的一次性冷块（反转修复核心）</div>
-      <div class="tbox"><strong style="color:var(--amber)">T2 冷独有块</strong>1-turn 冷扫描、尚未落盘（有新扫描先替它）</div>
-      <div class="tbox"><strong style="color:var(--green)">T3 温多轮块</strong>有 L2 备份的多轮会话（中等保护）</div>
-      <div class="tbox"><strong style="color:var(--purple)">T4 活跃 Agent</strong>无 L2 兜底的多轮独有块（高优先级保护）</div>
-      <div class="tbox"><strong style="color:var(--accent)">T5 热点前缀头</strong>多会话高频复用前缀头块（Tail-First 最后淘汰）</div>
+      <div class="tbox"><strong style="color:var(--amber)">T1 已落盘冷块</strong>有 L2 备份的一次性冷块（反转修复核心）</div>
+      <div class="tbox"><strong style="color:var(--amber)">T2 冷独有块</strong>1-turn 冷扫描、尚未落盘（新扫描优先替旧扫描）</div>
+      <div class="tbox"><strong style="color:var(--green)">T3 温多轮块</strong>已有 L2 备份的活跃多轮会话</div>
+      <div class="tbox"><strong style="color:var(--purple)">T4 活跃 Agent</strong>无 L2 备份的多轮独有块（重点保留）</div>
+      <div class="tbox"><strong style="color:var(--accent)">T5 共享前缀头</strong>多会话高频复用的前缀根块（最后淘汰）</div>
     </div>
-    <p style="font-size:12.5px;color:var(--muted);margin:12px 0 0">
-      <strong>NPU 集群突发冷扫描消融印证：</strong>在突发一次性冷扫描压力下，纯 LRU 的 Agent L1 HBM 命中率跌至 <strong>0.0%</strong>；开启本方案（含 Cold-Backed 反转修复）后，Agent L1 命中飙升至 <strong>63.6%（968,704 tok）</strong>，Mooncake 重载削减 <strong>64.1%</strong>，TTFT 平均下降 <strong>34.4%</strong>（9,434 → 6,190 ms）。
-    </p>
   </section>
+
+  <article class="panel prose">
+    <h2>原理与工程设计说明</h2>
+
+    <h3>一、为什么多轮 Agent 场景下纯 LRU 会失效</h3>
+    <p>在真实在线服务里，长周期的多轮 Agent 会话（每轮之间常有几十秒到两分钟的外部工具调用停顿）和大量一次性短请求或长文档摘要请求混跑在同一集群上。纯 LRU 只看最近访问时间，不区分块是不是单轮冷扫描：只要在工具调用停顿期间涌入一批长上下文冷请求，它们新分配的块就会把正在等待下一轮的多轮 Agent 前缀全部挤出 HBM。等工具调用返回进入下一轮时，要么回源 L2 重载，要么直接重算。</p>
+
+    <h3>二、显式 + 隐式双轨会话追踪与 6 级排序</h3>
+    <p><code>peer_l1/session_retention.py</code> 维护每个会话的轮次、最近活跃时间、保护窗口 TTL（如 15s–120s 动态区间）和显式结束信号：</p>
+    <ul>
+      <li><strong>显式与隐式兼容</strong>：客户端传入 <code>X-Session-Id</code> 时直接按会话追踪，并在收到显式结束标记时把该会话全部块降级到 T0 立刻释放；若客户端未传会话 ID，则通过 <code>implicit_prefix_promotion</code> 观察块是否发生跨请求前缀复用，自动将多次复用的长前缀提升到活跃保护级别。</li>
+      <li><strong>同层 Tail-First（尾部优先淘汰）</strong>：同一优先级内，优先淘汰序列位置靠后的尾块，尽量保留前缀树头部。因为前缀缓存依赖连续命中，保留头块至少还能复用前半段，一旦删掉头块，后面所有块都会失效。</li>
+      <li><strong>压力下自动降级避免 OOM</strong>：会话保护不是硬锁定（不把 HBM 锁死）；它只改变淘汰队列的先后次序。当并发突发导致整池紧张时，系统按 T0 → T5 顺序逐层腾挪，保证调度不会因保护过严而死锁。</li>
+    </ul>
+
+    <h3>三、实机排障发现的 Cold-Backed 优先级反转问题</h3>
+    <p>第一版上线测试时出现过一个反直觉现象：开启会话保留后，多轮 Agent 的 HBM 命中率并没有达到预期。排查排序函数发现，早期版本把「曾经从 L2 重载过（<code>cold</code> 标记非空）」的块统一排在较低层级，结果刚从 L2 加载回 HBM 的活跃多轮 Agent 块，排位反而低于新进来的、尚未落盘的一次性冷扫描块——导致冷扫描一进场就把刚热起来的多轮会话又踢了出去。</p>
+    <p>修复方式很直接：在淘汰排序中先按会话状态一刀切，<strong>所有 <code>s_tier &lt;= 0</code>（已结束、已过期或一次性冷扫描，T0–T2）严格排在 <code>s_tier &gt; 0</code>（活跃受保护多轮会话，T3–T5）之前淘汰</strong>；是否已有 L2 备份只作为同一大类内部的次级排序依据。</p>
+
+    <div class="note">
+      <strong>实测对照：</strong>在 16 路 5 轮多轮 Agent 叠加 8 路一次性冷扫描冲击的同硬件消融测试中，纯 LRU 组的 Agent L1 HBM 命中率跌至 <strong>0.0%</strong>；开启本方案并修复反转问题后，Agent L1 HBM 命中提升到 <strong>63.6%（968,704 tokens）</strong>，Mooncake L2 重载减少 <strong>64.1%</strong>，多轮 TTFT 均值下降 <strong>34.4%</strong>（9,434 ms → 6,190 ms）。在 64 卡 150 秒工具调用停顿叠加 48 路冷扫描的长上下文闭环测试中，恢复第二轮后命中率仍保持 <strong>87.68%</strong>（TTFT 加速 1.59 倍）。
+    </div>
+  </article>
 </div>
 
 <script>
 (function() {
+  var isWeb = (location.protocol === "http:" || location.protocol === "https:");
+  document.querySelectorAll("a[data-md]").forEach(function(a) {
+    var md = a.getAttribute("data-md");
+    a.setAttribute("href", isWeb ? (md === "../README.md" ? "../" : md.replace(/\.md$/, "")) : md);
+  });
+
   var wave = 0;
   var lru = [];
   var ses = [];
@@ -134,12 +169,11 @@
     wave++;
     var inv = chkInversion.checked;
     for (var i = 0; i < 4; i++) {
-      var blkLru = { label: "冷扫 W" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: 2, seq: i };
+      var blkLru = { label: "冷扫 #" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: 2, seq: i };
       lru.shift();
       lru.push(blkLru);
 
-      var blkSes = { label: "冷扫 W" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: inv ? 1 : 2, seq: i };
-      // Evict lowest tier first; inside same tier evict highest seq (Tail-First)
+      var blkSes = { label: "冷扫 #" + wave + "." + i, kind: "cold", session: "scan" + wave, tier: inv ? 1 : 2, seq: i };
       var victimIdx = 0;
       for (var idx = 1; idx < ses.length; idx++) {
         var cur = ses[idx], best = ses[victimIdx];

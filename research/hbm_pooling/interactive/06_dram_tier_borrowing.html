@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>06 · 本地 Host DRAM 与稀疏分层解耦适配</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --purple: #7c3aed; --purple-soft: #f5f3ff; --red: #dc2626; --red-soft: #fef2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  .stage { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .flow { stroke-dasharray: 8 5; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -26; } }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+  @media (max-width: 780px) { .grid3 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.55; }
+  .box strong { display: block; margin-bottom: 5px; font-size: 13.5px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-top: 4px; }
+
+  .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
+  .prose p { margin: 0 0 10px; font-size: 14px; }
+  .prose ul, .prose ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .prose li { margin-bottom: 6px; }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+  th { background: var(--surface-2); font-weight: 700; }
+  .note { background: var(--surface-2); border-left: 3px solid var(--purple); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回总索引</a>
+      <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
+      <a class="btn" href="05_decode_offload.html">← 上一篇</a>
+      <a class="btn" href="../06_hisparse_decoupled_tier_adapter.md" data-md="../06_hisparse_decoupled_tier_adapter.md">阅读设计文档</a>
+      <a class="btn" href="07_superpod_1024_ha.html">下一篇：07 1024 卡高可用 →</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>06 · 本地 Host DRAM 与稀疏分层解耦适配（DecodeTierAdapter）</h1>
+  <p class="sub">分 5 步查看 Decode 本地 135–160 GiB/rank 大页 Host DRAM 如何在双域门控与句柄复用下，不经过 Decode NPU 即可被全集群 Prefill 借用。</p>
+
+  <div class="bar">
+    <div id="stepBtns" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    <button class="btn" id="autoBtn" type="button" style="margin-left:auto">▶ 自动播放</button>
+  </div>
+
+  <section class="card">
+    <svg id="svg" class="stage" viewBox="0 0 920 340" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="grid3">
+      <div class="box">
+        <strong id="curTitle"></strong>
+        <div id="curDesc" style="color:var(--muted)"></div>
+      </div>
+      <div class="box">
+        <strong>双域独立门控（DecodeLender）</strong>
+        <div id="gateBox" style="color:var(--muted)"></div>
+      </div>
+      <div class="box">
+        <strong>三类适配器自动识别（核心零硬依赖）</strong>
+        <div style="color:var(--muted)">
+          • 无本地 DRAM 分层 → <code>DeviceBlockPoolAdapter</code><br>
+          • 大页本地 DRAM 分层 → <code>DramTierAdapter</code><br>
+          • 稀疏注意力分层 → <code>SparseTierAdapter</code>（含异步写屏障与热缓存租约保护）
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <article class="panel card prose">
+    <h2>原理与工程设计说明</h2>
+
+    <h3>一、为什么常规池化不能直接叠加本地 Host DRAM / 稀疏分层</h3>
+    <p>大规模长上下文部署中，Decode 节点每卡常配置 135–160 GiB 本地大页 Host DRAM（用于承接 HBM 溢出或作为稀疏注意力主层）。如果直接把原有基于 GPU HBM 假设的池化代码套上去，会碰上 7 个冲突：</p>
+    <ol>
+      <li><strong>初始化门禁拒收</strong>：原有初始化代码只认常规全注意力/滑动窗口组，遇到 <code>host_resident=True</code> 或稀疏源组直接报错拒绝。</li>
+      <li><strong>内存池归属分裂且 block ID 重合</strong>：Host 组与 GPU 组各自独立从 0 开始编号，且瞬态热镜像、环形草稿缓冲（<code>enable_kv_transfer=False</code>）绝不能参与借出或卸载。</li>
+      <li><strong>内存分配不等于数据落盘</strong>：稀疏分层下，Decode 往 Host 池写数据通过后台异步 DMA 流完成；仅锁住 Host 块只能防覆写，未过写完成屏障直接 RDMA 会读到脏数据。</li>
+      <li><strong>传输引擎重复注册崩溃</strong>：同一块映射内存不能被 NPU/RDMA 传输引擎二次注册，且低比特稀疏层还带有独立的 scale 张量平面。</li>
+      <li><strong>异构格式不匹配</strong>：Prefill 关闭稀疏分层（标准 planar K/V）而 Decode 开启稀疏分层（packed BF16 或分块 FP8 + scale）时，跨机读必须解包转换。</li>
+      <li><strong>本地热缓存租约与溢出语义冲突</strong>：HBM 满后先溢出到本地 135–160 GiB Host DRAM，此时数据仍在本地，绝不应触发共享 L2 网络写；同时不能干扰本地热缓存的 <code>unpin_blocks</code> 停放租约。</li>
+      <li><strong>单域门控误伤</strong>：原有门控把借出和 NPU 并发/ITL 绑死。但 Prefill 跨机 RDMA 读取 Decode 的 Host DRAM 根本不经过 Decode NPU 计算和 HBM 带宽，绑死在 NPU 门控上会白白浪费大容量借出能力。</li>
+    </ol>
+
+    <h3>二、依赖倒置架构：<code>DecodeTierAdapter</code> 与可插拔 <code>LayoutCodec</code></h3>
+    <p>为避免在 <code>peer_l1</code> 核心里写满条件分支，我们将存储层差异抽成两层协议（核心模块不直接 import 任何特定分层实现）：</p>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:24%">抽象协议</th>
+          <th>解决的核心问题</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>DecodeTierAdapter</code><br>（存储层适配器）</td>
+          <td>依据 <code>KVCacheConfig</code> 通用属性（<code>enable_kv_transfer</code> / <code>host_resident</code> / <code>is_circular</code>）自动分类各 KV 组；用 <code>(id(owning_pool), block_id)</code> 做槽位键防止 GPU 与 Host 同号串台；提供异步写完成屏障 <code>filter_durable_blocks</code>；复用既有传输引擎注册句柄，杜绝二次注册。</td>
+        </tr>
+        <tr>
+          <td><code>LayoutCodec</code><br>（布局编解码器）</td>
+          <td>统一抽象同构拷贝、Decode 原生分片重排以及稀疏 BF16/FP8 解包。元数据里携带编解码器标识后，Prefill 在双缓冲暂存槽自动匹配对应融合 Triton 解包核，调度和传输层无需关心具体模型排布。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>三、双域门控与三级存储溢出策略</h3>
+    <ul>
+      <li><strong><code>device_gate</code> vs <code>host_gate</code></strong>：GPU HBM 组继续受严格的并发数、等待队列与 ITL EWMA 门控保护；Host DRAM 组改走独立的 <code>host_gate</code>，只受 Host 池空闲水位（如低于 5%）和出向字节预算约束。即使 Decode NPU 满载、<code>device_gate</code> 关闭，<code>host_gate</code> 仍保持开放，Prefill 直接经 RDMA 读取本地 DRAM，不占 Decode NPU 算力与 HBM。</li>
+      <li><strong>三层溢出顺序（HBM → 本地 Host DRAM → 共享 L2）</strong>：HBM 溢出到 Host DRAM 由本地分层管理器完成，0 次共享 L2 网络写；只有当 135–160 GiB Host DRAM 自身也接近满盘时，才扫描 Host 池淘汰前沿，经四重过滤（05 篇）零拷贝从 CPU 内存异步下沉到 Mooncake <code>dl2:</code>。</li>
+    </ul>
+
+    <div class="note">
+      <strong>实测边界说明：</strong>64 卡真权重全栈部署已完整验证 <code>DramTierAdapter</code>（每卡挂载 135 GiB Host DRAM）：每 DP 稳定暴露 41k–44k 个就绪块，<code>owner_rejections_domain = 0</code>，重复注册次数为 0，Prefill 跨机 Peer-L1 命中达 8.69M tokens，Decode ITL P50 保持 11.54 ms（较基线 -0.9%）。稀疏注意力专属适配器与 BF16/FP8 编解码器已完成写屏障、热缓存保护与比特级单元测试，等待对应稀疏权重部署后可直接复用同套门禁验收。
+    </div>
+  </article>
+</div>
+
+<script>
+(function() {
+  var isWeb = (location.protocol === "http:" || location.protocol === "https:");
+  document.querySelectorAll("a[data-md]").forEach(function(a) {
+    var md = a.getAttribute("data-md");
+    a.setAttribute("href", isWeb ? (md === "../README.md" ? "../" : md.replace(/\.md$/, "")) : md);
+  });
+
+  var STEPS = [
+    {
+      btn: "0. 总体视图",
+      title: "物理本地归属 + 逻辑池化共享（零拷贝、0 重复注册）",
+      desc: "Decode 本地 135 GiB Host DRAM（THP）物理上归本地分层管理器管辖；Peer-L1 通过 DecodeTierAdapter 复用已有 TransferEngine 注册句柄，向全集群 Prefill 提供只读借出。",
+      devGate: "CLOSED (模拟 Decode 满载)", hostGate: "OPEN (脱离 NPU 负载持续放行)",
+      arrow: "", aLabel: "64 卡全栈实测：每 DP 稳定维护 41k–44k 可借块，0 重复注册"
+    },
+    {
+      btn: "1. 本地溢出 (0 PUT)",
+      title: "阶段 1：Decode HBM 溢出至本地 135 GiB Host DRAM，不写共享 L2",
+      desc: "Turn-1 生成完成后，KV 块溢入本地 Host DRAM（或原生驻留 Host 主层）。适配器绝不拦截 HBM->Host 溢出，不产生共享 L2 网络写；通过后台 DMA 写完成屏障确保数据落盘后才标记就绪。",
+      devGate: "ACTIVE (正常推理)", hostGate: "OPEN (接收本地溢入块)",
+      arrow: "M 200 132 L 200 178", aColor: "#7c3aed",
+      aLabel: "HBM → 本地 135 GiB Host DRAM（0 次共享 L2 写入，过写完成屏障才暴露）"
+    },
+    {
+      btn: "2. 防串台目录登记",
+      title: "阶段 2：无锁登记 (domain='host', group_id, block_id)",
+      desc: "GPU HBM 与 Host DRAM 均从 0 编址。适配器用 (id(owning_pool), block_id) 与 domain 标识隔离槽位，杜绝同号 block_id 串台，并自动跳过 enable_kv_transfer=False 的瞬态热镜像与环形缓冲组。",
+      devGate: "CLOSED (高并发保护 NPU)", hostGate: "OPEN (独立上报目录)",
+      arrow: "M 365 220 L 455 128", aColor: "#2563eb",
+      aLabel: "上报目录：(domain=host, block_id=42) → Prefill PlacementTable"
+    },
+    {
+      btn: "3. host_gate 独立放行",
+      title: "阶段 3：Decode NPU 满载闭门，host_gate 依然放行 Host 块借出",
+      desc: "此时 Decode NPU 处于高并发，device_gate 已关闭以保 ITL；但目标块位于 Host DRAM，host_gate 保持 OPEN，通过 WAKEUP 瞬时 Pin Host 块（且不破坏本地热缓存租约），不占用 Decode NPU。",
+      devGate: "CLOSED (零 NPU 干扰)", hostGate: "OPEN (按需 Pin Host 块)",
+      arrow: "M 645 128 L 540 128", aColor: "#d97706",
+      aLabel: "Prefill O(1) 命中 → host_gate 放行 + 瞬时 Pin Host 块"
+    },
+    {
+      btn: "4. 零拷贝 RDMA + 解包",
+      title: "阶段 4：复用注册句柄直读 Host DRAM，Prefill 侧融合 Triton 解包",
+      desc: "Prefill 复用已注册 RDMA 句柄直拉 Decode Host DRAM 原生块，在 _StageSlot 内经对应 LayoutCodec 融合 Triton 解包写入目标 HBM 后立即 release。64 卡实测 ITL P50 -0.9%，Peer-L1 命中 8.69M tokens。",
+      devGate: "CLOSED (ITL P50 11.54ms)", hostGate: "OPEN → 拉完即刻 release Pin",
+      arrow: "M 365 235 L 645 235", aColor: "#059669",
+      aLabel: "RDMA 零拷贝直拉 Host DRAM（0 重复注册）→ Prefill 融合 Triton 解包"
+    }
+  ];
+
+  var cur = 0;
+  var timer = null;
+  var stepBtns = document.getElementById("stepBtns");
+  var autoBtn = document.getElementById("autoBtn");
+  var svg = document.getElementById("svg");
+
+  function render() {
+    var s = STEPS[cur];
+    stepBtns.innerHTML = "";
+    STEPS.forEach(function(it, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (i === cur ? " active" : "");
+      b.textContent = it.btn;
+      b.addEventListener("click", function() { stopAuto(); cur = i; render(); });
+      stepBtns.appendChild(b);
+    });
+
+    var arrowSvg = s.arrow
+      ? '<path d="' + s.arrow + '" fill="none" stroke="' + s.aColor + '" stroke-width="3.4" class="flow" marker-end="url(#arr)"/>'
+      : '<path d="M 365 235 L 645 235" fill="none" stroke="#059669" stroke-width="2.5" class="flow" opacity="0.65" marker-end="url(#arrG)"/>';
+
+    svg.innerHTML =
+      '<defs>' +
+        '<marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' + (s.aColor || "#059669") + '"/></marker>' +
+        '<marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#059669"/></marker>' +
+      '</defs>' +
+
+      '<rect x="24" y="24" width="340" height="270" rx="12" fill="rgba(124,58,237,0.06)" stroke="#7c3aed" stroke-width="1.8"/>' +
+      '<text x="40" y="48" fill="currentColor" font-size="14" font-weight="700">Decode 节点（物理本地持有 · 双域门控）</text>' +
+
+      '<rect x="42" y="64" width="304" height="68" rx="10" fill="rgba(220,38,38,0.10)" stroke="#dc2626" stroke-width="1.8"/>' +
+      '<text x="56" y="88" fill="currentColor" font-size="13" font-weight="700">NPU HBM（热 KV）· device_gate</text>' +
+      '<text x="56" y="108" fill="#dc2626" font-size="11.5" font-weight="700">高并发推理时关闭借出，保护 Decode ITL</text>' +
+
+      '<rect x="42" y="178" width="304" height="100" rx="10" fill="rgba(124,58,237,0.14)" stroke="#7c3aed" stroke-width="2.2"/>' +
+      '<text x="56" y="202" fill="currentColor" font-size="13" font-weight="700">本地 Host DRAM（135–160 GiB/rank）· host_gate</text>' +
+      '<text x="56" y="222" fill="#059669" font-size="11.5" font-weight="700">• 脱离 NPU 负载持续 OPEN（~41k–44k ready 块/DP）</text>' +
+      '<text x="56" y="240" fill="#64748b" font-size="11">• 复用 TransferEngine 句柄（0 重复注册）</text>' +
+      '<text x="56" y="258" fill="#64748b" font-size="11">• 仅当 DRAM 也满才走四重过滤下沉共享 L2</text>' +
+
+      '<rect x="435" y="72" width="145" height="92" rx="10" fill="rgba(37,99,235,0.10)" stroke="#2563eb" stroke-width="1.8"/>' +
+      '<text x="448" y="96" fill="currentColor" font-size="12.5" font-weight="700">PlacementTable</text>' +
+      '<text x="448" y="116" fill="#2563eb" font-size="11">(domain, gid, bid)</text>' +
+      '<text x="448" y="136" fill="#64748b" font-size="11">GPU 与 Host 同号</text>' +
+      '<text x="448" y="152" fill="#64748b" font-size="11">槽位完全隔离</text>' +
+
+      '<rect x="645" y="24" width="250" height="270" rx="12" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="1.8"/>' +
+      '<text x="662" y="48" fill="currentColor" font-size="14" font-weight="700">Prefill 节点（DP4 / PCP8）</text>' +
+      '<rect x="662" y="72" width="216" height="72" rx="10" fill="rgba(37,99,235,0.10)" stroke="#2563eb"/>' +
+      '<text x="676" y="98" fill="currentColor" font-size="12.5" font-weight="700">HybridLookup 调度层</text>' +
+      '<text x="676" y="118" fill="#64748b" font-size="11">O(1) 命中 Decode Host 块</text>' +
+      '<text x="676" y="134" fill="#059669" font-size="11" font-weight="700">Peer-L1 命中 8.69M tok</text>' +
+
+      '<rect x="662" y="182" width="216" height="94" rx="10" fill="rgba(5,150,105,0.14)" stroke="#059669" stroke-width="2"/>' +
+      '<text x="676" y="206" fill="currentColor" font-size="12.5" font-weight="700">_StageSlot → Prefill HBM</text>' +
+      '<text x="676" y="226" fill="#059669" font-size="11.5" font-weight="700">可插拔 LayoutCodec 解包</text>' +
+      '<text x="676" y="244" fill="#64748b" font-size="11">混合注意力 / 稀疏 BF16 &amp; FP8</text>' +
+      '<text x="676" y="262" fill="#2563eb" font-size="11">0 owner_rejections_domain</text>' +
+
+      arrowSvg +
+      '<text x="24" y="322" fill="' + (s.aColor || "#059669") + '" font-size="12.5" font-weight="700">' + s.aLabel + '</text>';
+
+    document.getElementById("curTitle").textContent = s.title;
+    document.getElementById("curDesc").textContent = s.desc;
+    document.getElementById("gateBox").innerHTML =
+      '<div>GPU HBM <code>device_gate</code>：<span class="pill" style="background:var(--red-soft);color:var(--red)">' + s.devGate + '</span></div>' +
+      '<div style="margin-top:6px">Host DRAM <code>host_gate</code>：<span class="pill" style="background:var(--green-soft);color:var(--green)">' + s.hostGate + '</span></div>';
+  }
+
+  function stopAuto() {
+    if (timer) { clearInterval(timer); timer = null; autoBtn.textContent = "▶ 自动播放"; }
+  }
+  autoBtn.addEventListener("click", function() {
+    if (timer) { stopAuto(); return; }
+    autoBtn.textContent = "⏸ 暂停播放";
+    timer = setInterval(function() { cur = (cur + 1) % STEPS.length; render(); }, 2600);
+  });
+
+  render();
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var curT = document.documentElement.getAttribute("data-theme");
+    var isDark = curT === "dark" || (!curT && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>09 · 多规模实机验证看板与关键缺陷治理录</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  .panel h2.sim-h { margin: 0 0 10px; font-size: 15.5px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+
+  .bars { display: grid; gap: 10px; margin: 12px 0 16px; }
+  .bar-item { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .track { height: 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; margin-bottom: 4px; }
+  .fill { height: 100%; border-radius: 999px; transition: width .25s; }
+  .bar-sub { font-size: 12px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12.5px; }
+  th, td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 700; }
+
+  .pit-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
+  @media (max-width: 780px) { .pit-grid { grid-template-columns: 1fr; } }
+  .pit-list { display: flex; flex-direction: column; gap: 7px; }
+  .pit-btn { text-align: left; width: 100%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 8px; padding: 9px 11px; cursor: pointer; font-size: 12.5px; }
+  .pit-btn:hover, .pit-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+  .pit-btn strong { display: block; font-size: 13px; }
+  .pit-detail { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-size: 13px; }
+  .pit-detail h3 { margin: 0 0 8px; font-size: 15px; }
+  .pit-kv { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-top: 8px; }
+  .pit-kv strong { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+
+  .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
+  .prose p { margin: 0 0 10px; font-size: 14px; }
+  .prose ul { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .prose li { margin-bottom: 6px; }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回总索引</a>
+      <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
+      <a class="btn" href="08_prefix_safe_eviction_and_pin_modes.html">← 上一篇</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>09 · 多规模实机验证看板与关键工程缺陷治理</h1>
+  <p class="sub">汇总 64 卡真权重、32 卡 1200s 长稳态、闭环多轮对话与 1024 卡仿真四组验证结果，并按层级整理实机压测暴露的 9 个代表性系统缺陷。</p>
+
+  <section class="panel">
+    <h2 class="sim-h">A. 多规模实机验证数据看板（切换测试口径）</h2>
+    <div class="tabs" id="benchTabs"></div>
+    <div id="benchSummary" style="font-size:13.5px;color:var(--muted);margin-bottom:10px"></div>
+    <div class="bars" id="benchBars"></div>
+    <div style="overflow-x:auto" id="benchTable"></div>
+  </section>
+
+  <section class="panel">
+    <h2 class="sim-h">B. 实机压测暴露的 9 个典型缺陷与定位过程</h2>
+    <div class="tabs" id="pitFilters"></div>
+    <div class="pit-grid">
+      <div class="pit-list" id="pitList"></div>
+      <div class="pit-detail" id="pitDetail"></div>
+    </div>
+  </section>
+
+  <article class="panel prose">
+    <h2>实验方法论与客观边界说明</h2>
+
+    <h3>一、为什么要拆成「生产轨迹回放」与「闭环真实生成」两类测试</h3>
+    <p>很多缓存优化如果只用回放数据集评测，会得出失真结论。标准多轮回放语料里，第二轮 Prompt 中拼接的上一轮回复来自固定历史文本，与当前 Decode 进程实时生成的 token 序列哈希并不一致。因此，回放测试只适合衡量 <strong>Prefill 侧 HBM 池化、路由归位、Exclusive 省内存与长稳态抗淘汰</strong> 的收益；而 <strong>Decode 闲置借出、本地 Host DRAM 借用与 <code>dl2:</code> 卸载</strong> 的真实效果，必须使用闭环多轮基准（把 Decode 实际返回的 <code>token_ids</code> 原样拼入下一轮输入）来量化。</p>
+
+    <h3>二、两层控制变量验证法（先剥离 GC，再单变量消融）</h3>
+    <p>在长稳态压测中，HBM 淘汰顺序、跨机共享与高水位主动 CPU 去重会互相影响：如果同时开关多项改动，一旦指标波动就难以判断是本地 L1 保序没做好，还是 CPU 去重删错了块引发反复回写。因此在后续 32 卡与 64 卡对比中，我们固定采用两层控制变量流程：</p>
+    <ul>
+      <li><strong>第一层（关闭主动 CPU 去重）</strong>：纯粹验证本地 L1 前缀安全保序、跨机 Peer-L1 共享与跳过重复块写入，确认仅靠 HBM 池化本身就能在减半 L2 CPU 内存下稳定运行。</li>
+      <li><strong>第二层（单变量开启 0.78/0.65 内部根去重）</strong>：在第一层达标后再打开主动去重，独立量化它把 L2 盲目淘汰压低至接近 0 的净收益。</li>
+    </ul>
+
+    <h3>三、已知外部边界（如实记录）</h3>
+    <ul>
+      <li><strong>超高并发底层算子超时</strong>：64 卡 <code>c=240</code> 且最大输入长度达 734k tokens 的极端并发下，基线组（关闭 Peer-L1）与开启组均在 163–202 秒处触发同一底层 MoE 通信算子超时；在 <code>c=160</code> 压测中，系统已完成 593/593 请求 0 错误收敛，确认该超时属于底层算子边界，与 HBM 池化无关。</li>
+      <li><strong>关闭本地 DRAM 分层时的量化尺度布局对齐</strong>：当关闭 Decode 本地 DRAM 分层并使用低比特 KV 时，需确保 Prefill 与 Decode 两端的 <code>scale_cache</code> 注册层列表一致，否则底层跨机拉取会因缺少尺度层报错。</li>
+      <li><strong>稀疏注意力专属权重实机验收</strong>：本地大页 Host DRAM 分层适配器（135 GiB/rank）已在 64 卡真权重集群全量验收；稀疏注意力专用适配器与 BF16/FP8 编解码器已完成写屏障、热缓存保护与比特级单测，待稀疏权重就绪即可沿用同套门禁验收。</li>
+    </ul>
+
+    <div class="note">
+      <strong>与总览衔接：</strong>若要从架构视角回顾各模块如何协同达成上述指标，可返回 <a href="00_overall_architecture.html">00 · 总体方案全景</a>。
+    </div>
+  </article>
+</div>
+
+<script>
+(function() {
+  var BENCHES = [
+    {
+      tab: "1. 64 卡真权重全栈对照",
+      summary: "8 机 64 卡真权重（Prefill DP4/PCP8/EP32 约 644 GiB HBM 池 + Decode DP8/TP4/EP32 挂载 135 GiB/rank Host DRAM），长上下文多轮基准 c=240，同口径三组对比：",
+      bars: [
+        { name: "共享 L2 CPU 内存配额", val: "544 GiB -> 265.6 GiB (-51.2%)", pct: 48.8, color: "#059669", sub: "基线实测峰值 478.6 GiB 并发生 4 次盲删 (181.6 GiB)；开启池化后 64 卡实测占用 0.00 GiB、0 次盲删。" },
+        { name: "TTFT P99 尾延迟", val: "102.51 s -> 77.74 s (-24.2%)", pct: 75.8, color: "#2563eb", sub: "全栈叠加组 Peer-L1 跨机共享命中 8.69M tokens，Router Hint 131/131 次 100% 跳过广播。" },
+        { name: "Decode ITL P50 单步延迟", val: "11.64 ms -> 11.54 ms (-0.9%)", pct: 99.1, color: "#7c3aed", sub: "每 DP 稳定暴露 41k–44k Host DRAM 就绪块，0 域拒收、0 重复注册，ITL 无劣化。" }
+      ],
+      tableHtml:
+        '<table><thead><tr><th>实验组</th><th>L2 配额 / 实占 / 盲删</th><th>Peer-L1 命中</th><th>TTFT P99</th><th>Active Decode 吞吐</th><th>ITL P50</th></tr></thead><tbody>' +
+        '<tr><td>纯 Mooncake 基线</td><td>544 GiB / 478.6 GiB / 4 次</td><td>0</td><td>102.51 s</td><td>1,056.27 tok/s</td><td>11.64 ms</td></tr>' +
+        '<tr><td>4P Peer-L1 + Session + 三层水位</td><td>265.6 GiB / 0.00 GiB / 0 次</td><td>5.58M tok</td><td>103.27 s</td><td>825.05 tok/s</td><td>10.13 ms (-13.0%)</td></tr>' +
+        '<tr><td><strong>全栈叠加（+135 GiB DRAM + DLend + dl2:）</strong></td><td><strong>265.6 GiB / 0.00 GiB / 0 次</strong></td><td><strong>8.69M tok</strong></td><td><strong>77.74 s (-24.2%)</strong></td><td><strong>1,080.20 tok/s (+2.3%)</strong></td><td><strong>11.54 ms (-0.9%)</strong></td></tr>' +
+        '</tbody></table>'
+    },
+    {
+      tab: "2. 32 卡 1200s 长稳态与消融",
+      summary: "4 机 32 卡（2P2D），505 条预热 + 1200s 持续压测（c=240），对比 400 GiB 纯 Mooncake 基线与减半至 200 GiB 的全栈池化方案：",
+      bars: [
+        { name: "共享 L2 实际占用", val: "354.44 GiB -> 174.31 GiB (-50.8%)", pct: 49.2, color: "#059669", sub: "按此比例折算，1024 卡超节点可节省约 5.8–6.8 TiB CPU DRAM。" },
+        { name: "TTFT 均值 / P50", val: "178.8s -> 99.9s (-44.1%) / P50 -55.5%", pct: 55.9, color: "#2563eb", sub: "Router missing_tokens 从 45.6% 降至 0.0%，探测 P50 延迟下降 57.7%。" },
+        { name: "Decode ITL P99", val: "77.2 ms -> 28.0 ms (-63.7%)", pct: 36.3, color: "#d97706", sub: "减少跨机 L2 重载与排队抖动后，长尾 ITL 明显收敛。" }
+      ],
+      tableHtml:
+        '<table><thead><tr><th>配置（32 卡 1200s）</th><th>完成请求 (req/s)</th><th>TTFT Avg / P50</th><th>ITL P50 / P99</th><th>L2 实占</th><th>Router miss%</th></tr></thead><tbody>' +
+        '<tr><td>纯 Mooncake 400G 基线</td><td>1,376 (1.110)</td><td>178.8 / 148.5 s</td><td>24.8 / 77.2 ms</td><td>354.44 GiB</td><td>45.6%</td></tr>' +
+        '<tr><td><strong>HBM 池化 + 本地前缀键 (200G)</strong></td><td><strong>1,513 (1.220, +9.9%)</strong></td><td><strong>99.9 / 66.6 s</strong></td><td><strong>19.5 / 28.0 ms</strong></td><td><strong>174.31 GiB (-50.8%)</strong></td><td><strong>0.0%</strong></td></tr>' +
+        '<tr><td>全栈叠加 Session + dl2: (200G)</td><td>1,411 (1.138)</td><td>102.3 / <strong>66.0 s (-55.5%)</strong></td><td>20.2 / 29.8 ms</td><td>176.69 GiB (-50.1%)</td><td>0.0%</td></tr>' +
+        '</tbody></table>'
+    },
+    {
+      tab: "3. 闭环多轮与冷扫描专项",
+      summary: "针对标准回放无法覆盖的真实多轮输出复用、工具调用长停顿与突发一次性冷扫描，进行同硬件闭环与消融测试：",
+      bars: [
+        { name: "闭环 5 轮对话 Decode 借出命中率", val: "91.4% (234 / 256 轮)", pct: 91.4, color: "#059669", sub: "每轮生成 2,560 tokens，跳过 599k Prefill tokens；整体吞吐 +3.2%，ITL P99 -10.7%。" },
+        { name: "150s 停顿 + 48 路冷扫描后 Turn-2 命中", val: "87.68% (TTFT 1.59x 加速)", pct: 87.7, color: "#2563eb", sub: "64 卡真权重自然生成模式，多 Token 预测接受率 48.3%–57.0% 无精度回退。" },
+        { name: "突发冷扫描消融 Agent L1 命中", val: "0.0% (纯 LRU) -> 63.6% (Session-Aware)", pct: 63.6, color: "#7c3aed", sub: "L2 重载减少 64.1%，多轮 Agent Turn 2–5 TTFT 均值下降 34.4% (9,434 -> 6,190 ms)。" }
+      ],
+      tableHtml:
+        '<table><thead><tr><th>专项场景</th><th>对照组</th><th>开启特性后</th><th>关键结论</th></tr></thead><tbody>' +
+        '<tr><td>闭环 5 轮对话 (gen=2,560)</td><td>0% 借出, 2,994 out_tok/s</td><td><strong>91.4% 命中</strong>, 3,089 out_tok/s</td><td>吞吐 +3.2%, TTFT -3.6%, ITL P99 -10.7%</td></tr>' +
+        '<tr><td>闭环长思维链 (gen=8,192)</td><td>0% 借出, ITL P50 13.34ms</td><td><strong>57.0% 命中</strong> (2.05M tok), 13.19ms</td><td>ITL 无劣化，量化出 ~8k 块暂存上限</td></tr>' +
+        '<tr><td>64 卡闭环突发借出</td><td>0% 借出</td><td><strong>98.4% 命中</strong> (1,536/1,561 块)</td><td>Turn-1 6/6 组 greedy SHA-256 逐比特一致</td></tr>' +
+        '<tr><td>Decode 四重过滤卸载</td><td>全量保存 Decode 缓存</td><td><strong>无效 PUT -99.1%</strong></td><td>Decode ITL 变化 +0.2% ~ +0.9% (&lt; 2%)</td></tr>' +
+        '</tbody></table>'
+    },
+    {
+      tab: "4. 1024 卡仿真与混沌演练",
+      summary: "验证百节点（128 个 Peer × 8 分片目录）控制面扩展上限，以及 4 节点实机注入断网/杀进程后的在线自愈能力：",
+      bars: [
+        { name: "128-Peer 冷未命中 RPC 剪枝", val: "128 RPC -> 0 RPC (4.97 ms)", pct: 100, color: "#059669", sub: "PlacementTable 本地 O(1) 预过滤消除无效全群广播。" },
+        { name: "实机 Shard-1 断网在线成功率", val: "100% HTTP 200 (16/16)", pct: 100, color: "#2563eb", sub: "另一健康分片保持 Exclusive，0 全局阻塞、0 traceback。" },
+        { name: "恢复后热读延迟加速", val: "4,455 ms -> 2,077 ms (2.1x)", pct: 53, color: "#d97706", sub: "错峰 jitter + 4096 分块平滑重建，0 二次降级风暴。" }
+      ],
+      tableHtml:
+        '<table><thead><tr><th>测试项</th><th>故障或规模条件</th><th>实测结果</th></tr></thead><tbody>' +
+        '<tr><td>128-Peer 8-Shard 仿真</td><td>冷未命中 / 热命中 / 无索引回退</td><td>冷查 0 RPC (4.97ms)；热查 1/128；无索引封顶 8/128</td></tr>' +
+        '<tr><td>实机单分片网络隔离</td><td>流量中 iptables DROP Shard-1</td><td>16/16 HTTP 200，仅 1/8 键保守写回，0 traceback</td></tr>' +
+        '<tr><td>实机单分片网络恢复</td><td>撤除规则触发自动重建</td><td>16/16 HTTP 200，10,000 键拆 [4096,4096,1808] 重建</td></tr>' +
+        '<tr><td>Decode 控制面全断联</td><td>隔离全部 Decode ZMQ 端口</td><td>4 路长推理 100% 无错完成，恢复后自动重连</td></tr>' +
+        '</tbody></table>'
+    }
+  ];
+
+  var curBench = 0;
+  function renderBench() {
+    var b = BENCHES[curBench];
+    var tabs = document.getElementById("benchTabs");
+    tabs.innerHTML = "";
+    BENCHES.forEach(function(it, i) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn" + (i === curBench ? " active" : "");
+      btn.textContent = it.tab;
+      btn.addEventListener("click", function() { curBench = i; renderBench(); });
+      tabs.appendChild(btn);
+    });
+    document.getElementById("benchSummary").textContent = b.summary;
+    document.getElementById("benchBars").innerHTML = b.bars.map(function(x) {
+      return '<div class="bar-item">' +
+        '<div class="bar-head"><span>' + x.name + '</span><span style="color:' + x.color + '">' + x.val + '</span></div>' +
+        '<div class="track"><div class="fill" style="width:' + x.pct + '%;background:' + x.color + '"></div></div>' +
+        '<div class="bar-sub">' + x.sub + '</div>' +
+      '</div>';
+    }).join("");
+    document.getElementById("benchTable").innerHTML = b.tableHtml;
+  }
+  renderBench();
+
+  var PITFALLS = [
+    { cat: "路由层", title: "1. missing_tokens 高达 45.6%–100%", symptom: "cache_aware 策略大量退化为随机派发，X-Peer-L1-Hint 几乎为 0。", cause: "旧策略通过 HTTP 调用引擎 /render 取 token；未开 --enable-scale-out 返回 403，高压时渲染排队超 5000ms 超时。", fix: "在 Router 侧实现零 RPC --local-prefix-keying，引擎侧补齐 --enable-scale-out 并调宽超时至 30000ms。", result: "32 卡与 64 卡高压压测下 missing_tokens 均降至 0.0%。" },
+    { cat: "路由层", title: "2. 多 Prefill 负载极差达 41%", symptom: "双 Prefill 场景下一台机器涌入远超另一台的请求量，提前满盘淘汰。", cause: "前缀归位与均衡卸载阈值搭配失衡，过激或失灵的 token 卸载权重引起热点反复堆积。", fix: "收敛均衡阈值至 balance_abs=64 / rel=1.5 并完善归位与均衡联动约束。", result: "双 Prefill 请求吞吐极差压至 2.5% 以内。" },
+    { cat: "内存与淘汰", title: "3. 前缀打洞与多组 Token 错位淘汰", symptom: "满 HBM 稳态时 41.6% 探测出现局部命中归零，综合命中率直降 11.4 pp。", cause: "淘汰先踢掉了有子块存活的父前缀根，且 MQA (bs=128) 与 Summary (bs=1024) 按块序号排序错位 8 倍。", fix: "引入 parent_ident/live_children 前缀安全叶子剥离，并改按真实 token_end 同步剥离。", result: "消除孤立后缀死块，恢复前缀树完整可命中深度。" },
+    { cat: "内存与淘汰", title: "4. 淘汰清空哈希变白板 + 大池排序持锁", symptom: "常驻保护模式下本机 L1 命中显著低于基线，且调度偶发 50–80ms 卡顿。", cause: "高空闲水位（20%–25%）下的缓冲块被提前清除 block_hash 变成白板；40k 块全量建堆持 owner._lock。", fix: "缓冲水位调为 8%–10%，释放仅 Demote 保留 block_hash；扫描和建堆移出临界区。", result: "78.5%–100% 空闲缓冲块保持可命中，持锁压至 <1ms。" },
+    { cat: "内存与淘汰", title: "5. Cold-Backed 优先级反转与前缀根倒挂", symptom: "多轮 Agent 从 L2 重载后立刻被新冷扫踢出；按需模式下 L1 曾跌至 18.7%。", cause: "旧排序把 L2 重载块排在冷扫块前面；按需模式逐块头插把前缀根 b0 倒挂到队列最前端，且高并发共享根时间戳冻结。", fix: "按会话状态硬分层（冷/结束严格先于活跃多轮）；按需模式刷新共享根时间戳并禁止推内部根向队头。", result: "冷扫消融下 Agent L1 从 0% 升至 63.6%；按需模式稳态 L1 回到 86.3%。" },
+    { cat: "内存与淘汰", title: "6. 30 秒租约删除冲突与高水位叶子 reput 风暴", symptom: "0.78 主动去重删不掉 L2 冗余块，或删完立刻又被 HBM 挤出重新写回。", cause: "Mooncake 默认 30s 租约拦截普通 remove；去重误删了临近 HBM 淘汰前沿的叶子块。", fix: "batch_remove 开启 force=True；0.78 去重严格只删 live_children > 0 的内部前缀根块并避开最老 50% 队列。", result: "主动去重稳定生效，64 卡与 32 卡盲目淘汰大幅压低至 0 或极低水平。" },
+    { cat: "传输与重排", title: "7. SWA 块大小失配与 Triton Scatter 回退", symptom: "64 卡开启 Decode 借出后出现 1,760 次域拒收，长请求耗时超 30s 触发超时。", cause: "TP=4 混合布局默认推导 Decode swa_block_size=16（与 Prefill 128 失配）；128×16=2048 超过 1024 tile 上限触发 PyTorch 循环回退。", fix: "显式对齐 Decode swa_block_size=128，并将 scatter tile 上限从 1024 提高至 2048。", result: "owner_rejections_domain 归零，32 卡全部恢复融合 Triton（fallback=0）。" },
+    { cat: "传输与重排", title: "8. Decode 并发超 NPU Graph 上限导致 OOM", symptom: "Decode 在 mem_util=0.975, max_num_seqs=64 下偶发 OOM，降 mem_util 又装不下最长预热请求。", cause: "多 Token 预测（步长 6）下 64×6=384 超过 NPU Graph 捕获上限 192，回退 eager 产生 254 MiB 激活峰值。", fix: "锁定 mem_util=0.975 配合 max_num_seqs=32（32×6=192 100% 命中图模式且留出更大 KV 池）。", result: "连续多轮 1200s 满负荷压测实现 0 OOM。" },
+    { cat: "控制面与目录", title: "9. 4MB 帧截断饿死与跨进程指标失明", symptom: "块数超 27k 时控制面反复超时重试；APIServer /metrics 抓不到 peer_l1 指标。", cause: "events_poll 全量快照超过 4MB 帧上限导致截断重试；指标注册在 EngineCore 子进程对父进程不可见；恢复瞬间 5 万块一次重发打爆 ZMQ。", fix: "帧上限升至 32MB、事件缓冲扩至 131072、恢复改为错峰 + 4096 分块；指标经 KVConnectorStats 汇总至 APIServer。", result: "稳定跨过 50k+ 块，0 降级、0 审计失败，监控全量可见。" }
+  ];
+
+  var CATS = ["全部 (9)", "路由层", "内存与淘汰", "传输与重排", "控制面与目录"];
+  var curCat = "全部 (9)";
+  var curPitIdx = 0;
+
+  function renderPits() {
+    var filt = document.getElementById("pitFilters");
+    filt.innerHTML = "";
+    CATS.forEach(function(c) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn" + (c === curCat ? " active" : "");
+      btn.textContent = c;
+      btn.addEventListener("click", function() { curCat = c; curPitIdx = 0; renderPits(); });
+      filt.appendChild(btn);
+    });
+
+    var visible = PITFALLS.filter(function(p) { return curCat === "全部 (9)" || p.cat === curCat; });
+    if (curPitIdx >= visible.length) curPitIdx = 0;
+
+    var list = document.getElementById("pitList");
+    list.innerHTML = "";
+    visible.forEach(function(p, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "pit-btn" + (i === curPitIdx ? " active" : "");
+      b.innerHTML = '<span style="font-size:11px;color:var(--muted)">' + p.cat + '</span><strong>' + p.title + '</strong>';
+      b.addEventListener("click", function() { curPitIdx = i; renderPits(); });
+      list.appendChild(b);
+    });
+
+    var sel = visible[curPitIdx];
+    document.getElementById("pitDetail").innerHTML =
+      '<span style="font-size:11.5px;font-weight:700;color:var(--accent)">' + sel.cat + '</span>' +
+      '<h3>' + sel.title + '</h3>' +
+      '<div class="pit-kv"><strong>实机现象</strong><div>' + sel.symptom + '</div></div>' +
+      '<div class="pit-kv"><strong>根因定位</strong><div>' + sel.cause + '</div></div>' +
+      '<div class="pit-kv"><strong>修复方式</strong><div>' + sel.fix + '</div></div>' +
+      '<div class="pit-kv" style="border-color:var(--green)"><strong>实测变化</strong><div style="color:var(--green);font-weight:600">' + sel.result + '</div></div>';
+  }
+  renderPits();
+
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>
