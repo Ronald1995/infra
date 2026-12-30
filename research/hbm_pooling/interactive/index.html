@@ -97,49 +97,49 @@
   <header class="topbar">
     <div class="brand">
       <h1>HBM 池化（Peer-L1）交互式系统设计文档</h1>
-      <p>PD 分离推理架构 · 涵盖路由感知、引擎钩子、跨节点 HBM/DRAM 池化、淘汰策略与大规模容错</p>
+      <p>Prefill/Decode（PD）分离推理架构 · 前缀感知路由、引擎钩子、跨节点 HBM 池化、Host DRAM 共享、缓存淘汰与大规模容错</p>
     </div>
     <div class="actions">
-      <a class="btn btn-primary" href="00_overall_architecture.html">进入总体方案交互页 →</a>
+      <a class="btn btn-primary" href="00_overall_architecture.html">查看总体架构 →</a>
       <a class="btn" href="../README.md" data-md="../README.md">查看总览文档</a>
-      <button class="btn" id="themeBtn" type="button">明暗主题</button>
+      <button class="btn" id="themeBtn" type="button">切换明暗主题</button>
     </div>
   </header>
 
   <section class="hero-banner">
     <div>
-      <h2>00 · 总体方案入口：从单请求到超节点的完整数据流</h2>
-      <p>先看总体方案页，可以按 5 种典型请求路径（本地命中、拥塞跨机借用、Decode 输出复用、满盘溢出与去重、跨分域容错）串联所有子模块，再进入对应子方案阅读原理和交互仿真。</p>
+      <h2>00 · 总体方案：从单个请求到超节点的端到端数据流</h2>
+      <p>总体方案展示 5 种典型请求路径（本地命中、HBM 对端命中、Decode 输出复用、满水位溢出与去重、跨分域容错）。可切换路径查看各模块的协作方式，再进入对应子方案了解设计原理并进行交互仿真。</p>
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="00_overall_architecture.html">打开总体方案 →</a>
-      <a class="btn" href="09_benchmark_and_production_pitfalls.html">实测数据与排障录</a>
+      <a class="btn" href="09_benchmark_and_production_pitfalls.html">实测数据与故障排查</a>
     </div>
   </section>
 
   <section class="metrics-strip" aria-label="关键实测指标">
     <div class="metric-card">
       <div class="metric-val" style="color:var(--green)">-50% ~ -51%</div>
-      <div class="metric-lbl">共享 L2 CPU 内存配额减半（32 卡 400 → 200 GiB，64 卡 544 → 265.6 GiB），64 卡实测 0 次盲目淘汰</div>
+      <div class="metric-lbl">共享 L2 的 CPU DRAM 配额约减半（32 卡 400 → 200 GiB，64 卡 544 → 265.6 GiB），64 卡实测 L2 被动 LRU 淘汰 0 次</div>
     </div>
     <div class="metric-card">
       <div class="metric-val">-24% ~ -44%</div>
-      <div class="metric-lbl">TTFT 明显下降（32 卡 1200s 均值 178.8s → 99.9s；64 卡全栈 P99 102.5s → 77.7s）</div>
+      <div class="metric-lbl">首 Token 延迟（TTFT）下降（32 卡 1200s 测试均值 178.8s → 99.9s；64 卡全栈测试 P99 102.5s → 77.7s）</div>
     </div>
     <div class="metric-card">
       <div class="metric-val" style="color:var(--purple)">&lt; 1% 波动</div>
-      <div class="metric-lbl">Decode ITL 无劣化（64 卡 P50 11.64 → 11.54 ms），本地 135 GiB DRAM 借用不经过 Decode NPU</div>
+      <div class="metric-lbl">Decode 的 Token 间延迟（ITL）未增加（64 卡 P50 11.64 → 11.54 ms）。Prefill 共享读取 Decode 本地 135 GiB Host DRAM，无需经过 Decode NPU</div>
     </div>
     <div class="metric-card">
       <div class="metric-val" style="color:var(--amber)">-99.1% PUT</div>
-      <div class="metric-lbl">Decode 临驱逐四重过滤削减无效写入，闭环多轮输出复用命中率 87.7%–98.4%</div>
+      <div class="metric-lbl">Decode 在驱逐前通过四重准入过滤减少无效 PUT，闭环多轮对话的输出复用命中率为 87.7%–98.4%</div>
     </div>
   </section>
 
   <section class="panel">
     <div class="panel-title">
-      <h2>分层架构速览</h2>
-      <span class="hint">点击左侧层级，查看该层职责、接口边界、核心代码位置与实测结论</span>
+      <h2>分层架构概览</h2>
+      <span class="hint">选择架构层级，查看模块职责、接口边界、核心代码路径与验证结果</span>
     </div>
     <div class="arch-grid">
       <div class="layer-stack" id="layerList"></div>
@@ -149,8 +149,8 @@
 
   <section class="panel">
     <div class="panel-title">
-      <h2>总体方案与 9 个子方案设计页</h2>
-      <span class="hint">每页均包含交互原理图与对应机制说明，离线浏览器或 GitHub Pages 均可直接打开</span>
+      <h2>总体方案与 9 个子方案</h2>
+      <span class="hint">每个设计页均包含交互式原理图与机制说明，支持在浏览器中离线查看或通过 GitHub Pages 访问</span>
     </div>
     <div class="cards" id="cardGrid"></div>
   </section>
@@ -161,134 +161,134 @@
   var LAYERS = [
     {
       id: "overall",
-      title: "0. 总体方案：三层协同与多级存储视图",
-      sub: "Router 调度 · vLLM V1 钩子 · Prefill/Decode 池化与共享 L2 联动",
+      title: "0. 总体方案：三层协同与多级缓存架构",
+      sub: "Router 调度 · vLLM V1 钩子 · Prefill/Decode HBM 池化与共享 L2 协同",
       badge: "总体架构",
       badgeClass: "b-blue",
       repo: "vllm-router + vLLM V1 Core + vLLM-Ascend (peer_l1)",
-      contract: "以最小跨层契约串联：HTTP Hint Header 透传、BlockPool 淘汰排序钩子、EngineCore 轻量唤醒、统一三层 L2 水位。",
+      contract: "跨层接口包括 HTTP 提示请求头透传、BlockPool 淘汰排序钩子和 EngineCore 轻量级唤醒。各层采用统一的 L2 三级水位控制策略。",
       modules: "router/src/policies/ · vllm/v1/core/ · vllm_ascend/distributed/kv_transfer/peer_l1/",
-      proof: "32 卡 1200s 稳态与 64 卡真权重全栈验证均在 CPU 内存减半条件下取得更低 TTFT，1024 卡控制面通过 128-Peer 仿真与实机断网演练。",
+      proof: "共享 L2 的 CPU DRAM 配额约减半后，32 卡 1200s 稳态测试与 64 卡真实模型权重全栈测试的 TTFT 均有所下降。1024 卡控制面设计通过了 128-Peer 仿真与实机断网演练。",
       demo: "00_overall_architecture.html",
       doc: "../README.md"
     },
     {
       id: "router",
-      title: "1. 路由感知层：vllm-router",
-      sub: "本地前缀键 · Prefix-Home 归位 · 负载均衡 · Soft Cell · X-Peer-L1-Hint",
+      title: "1. 前缀感知路由层：vllm-router",
+      sub: "本地前缀键计算 · Prefix-Home 归属路由 · 负载均衡 · Soft Cell · X-Peer-L1-Hint",
       badge: "路由层",
       badgeClass: "b-blue",
       repo: "vllm-router (Rust / PyO3)",
-      contract: "仅在 Prefill / Regular 请求注入 X-Peer-L1-Hint；禁止发往 Decode，目标等于提示节点时剥离。",
+      contract: "仅向 Prefill / Regular 请求注入 X-Peer-L1-Hint，不向 Decode 转发该请求头。路由目标与提示节点相同时，移除该请求头。",
       modules: "src/policies/cache_aware.rs · src/policies/pd/stage.rs · src/routers/http/pd_router.rs",
-      proof: "missing_tokens 从 45.6% 降至 0.0%；多 Prefill 负载极差从约 41% 收敛至 2.5% 以内；64 卡 Hint 跳过广播命中率 100%。",
+      proof: "missing_tokens 从 45.6% 降至 0.0%。多个 Prefill 节点间的负载不均度从约 41% 降至 2.5% 以内。64 卡测试中，使用 Hint 跳过广播探测时的命中率为 100%。",
       demo: "01_router_hint.html",
       doc: "../01_router_prefix_home_and_peer_l1_hint.md"
     },
     {
       id: "exclusive",
-      title: "2. Exclusive 池化与三层水位去重",
-      sub: "Lazy Last-Copy 写回 · 原生三段队列 · 0.78/0.65 → 0.84 → 0.88 水位",
+      title: "2. Exclusive 池化、三级水位控制与 L2 冗余副本回收",
+      sub: "最后副本按需写回（Lazy Last-Copy） · 原生三段式空闲队列 · 0.78/0.65 → 0.84 → 0.88 水位",
       badge: "Prefill 池化",
       badgeClass: "b-green",
       repo: "vLLM V1 Core + vLLM-Ascend (peer_l1)",
-      contract: "空闲队列保持「未哈希空块 → 已有副本块 → 独有块」；仅最后一份集群副本被迫淘汰时懒写 L2；高水位 GC 仅删内部前缀根块。",
+      contract: "空闲队列按「空哈希空闲块 → 已有其他副本的块 → 独有块」排序。仅在集群中最后一份 HBM 副本必须淘汰时按需写回共享 L2。高水位下，L2 冗余副本主动回收（去重 GC）仅针对内部前缀根块。",
       modules: "vllm/v1/core/block_pool.py · peer_l1/exclusive.py · peer_l1/pressure.py",
-      proof: "32 卡 Mooncake 占用 -50.8% 且 TTFT -44.1%；64 卡在 265.6 GiB 配额下运行期间 0 次 L2 盲目淘汰。",
+      proof: "32 卡测试中，Mooncake 内存占用下降 50.8%，TTFT 下降 44.1%。64 卡测试中，L2 配额为 265.6 GiB，运行期间 L2 被动 LRU 淘汰 0 次。",
       demo: "02_exclusive_gc.html",
       doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md"
     },
     {
       id: "eviction",
-      title: "3. 前缀安全淘汰与双 Pin 驻留路线",
-      sub: "叶子剥离 · Token 偏移对齐 · Demote 保留哈希 · 常驻 Pin vs 按需前沿 Pin",
+      title: "3. 前缀安全淘汰与两种 Pin 驻留模式",
+      sub: "叶节点优先淘汰 · Token 偏移对齐 · Demote 保留哈希 · 常驻 Pin 与驱逐前沿按需 Pin",
       badge: "淘汰与驻留",
       badgeClass: "b-cyan",
       repo: "vLLM-Ascend (peer_l1/exclusive.py, peer_l1/frontier_tier.py)",
-      contract: "禁止在子后缀存活时先删父前缀根；常驻保护与按需前沿两套模式通过配置开关隔离，共享同一套目录与传输接口。",
+      contract: "后缀块仍驻留时，禁止先淘汰父前缀块，以避免前缀断链。常驻 Pin 与驱逐前沿按需 Pin 通过配置开关切换，共用目录和传输接口。",
       modules: "peer_l1/exclusive.py · peer_l1/frontier_tier.py · peer_l1/retention.py",
-      proof: "叶子剥离消除 41.6% 局部探测归零与 11.4 pp 命中损失；临界区持锁由 50–80ms 压至 <1ms；按需模式跨机 DMA 实测达 26.5–27 GB/s。",
+      proof: "叶节点优先淘汰消除了局部探测结果为零的现象（原占比 41.6%），并消除了 11.4 pp 的命中率损失。临界区持锁时间从 50–80ms 缩短至 <1ms。按需 Pin 模式下，跨节点 DMA 实测带宽为 26.5–27 GB/s。",
       demo: "08_prefix_safe_eviction_and_pin_modes.html",
       doc: "../README.md"
     },
     {
       id: "session",
-      title: "4. 会话感知 KV 驻留",
-      sub: "6 级淘汰阶梯 · Cold-Backed 反转修复 · Tail-First 尾部优先",
+      title: "4. 会话感知 KV 缓存驻留",
+      sub: "6 级淘汰优先级 · Cold-Backed 优先级反转修复 · 尾部优先淘汰（Tail-First）",
       badge: "会话保护",
       badgeClass: "b-purple",
       repo: "vLLM-Ascend (peer_l1/session_retention.py)",
-      contract: "结合显式 session_id 与隐式前缀复用识别多轮会话，优先淘汰已结束或已落盘单轮冷块，保护活跃多轮上下文。",
+      contract: "结合显式 session_id 与隐式前缀复用信息识别多轮会话。优先淘汰已结束会话的冷块或已有 L2 副本的单轮冷块，保留活跃多轮会话的上下文。",
       modules: "peer_l1/session_retention.py · peer_l1/exclusive.py",
-      proof: "突发冷扫描消融下，多轮 Agent L1 HBM 命中从 0% 提升至 63.6%，L2 重载减少 64.1%，TTFT 均值下降 34.4%。",
+      proof: "突发冷数据扫描消融实验中，多轮 Agent 请求的 HBM L1 命中率从 0% 提升至 63.6%，从 L2 重新加载的次数减少 64.1%，TTFT 均值下降 34.4%。",
       demo: "03_session_retention.html",
       doc: "../03_session_aware_kv_retention.md"
     },
     {
       id: "dlend",
-      title: "5. Decode 闲置借出与异构融合重排",
-      sub: "WAKEUP <1ms 按需 Pin · 无锁目录 · TP4/PCP1 → TP1/PCP8 融合重排",
-      badge: "Decode 借出",
+      title: "5. Decode 闲置 KV 复用（Decode Lending）与异构布局融合重排",
+      sub: "WAKEUP 唤醒延迟 <1ms · 按需 Pin · 无锁目录 · TP4/PCP1 → TP1/PCP8 融合重排",
+      badge: "Decode KV 借出",
       badgeClass: "b-amber",
       repo: "vLLM V1 Core + vLLM-Ascend (peer_l1/decode.py)",
-      contract: "Decode 端零计算零重排，受 ITL 门控保护；Prefill 端在双缓冲暂存槽内完成异构重排并立即释放对端 Pin。",
+      contract: "Decode 端通过 ITL 门控控制闲置 HBM KV 的借出，无需执行额外计算或布局重排。Prefill 端在双缓冲暂存槽中完成异构布局重排，随后立即释放对端 Pin。",
       modules: "vllm/v1/engine/core.py · peer_l1/decode.py · peer_l1/owner.py · peer_l1/layout_codec.py",
-      proof: "闭环 5 轮对话输出直接命中 91.4%（吞吐 +3.2%、ITL P99 -10.7%）；64 卡闭环突发命中 98.4%，greedy 输出逐比特一致。",
+      proof: "闭环 5 轮对话中，Decode 输出直接复用命中率为 91.4%（吞吐量 +3.2%、ITL P99 -10.7%）。64 卡闭环突发测试中，命中率为 98.4%，greedy 输出逐比特一致。",
       demo: "04_decode_lending.html",
       doc: "../04_decode_hbm_lending_and_hetero_repack.md"
     },
     {
       id: "doffload",
-      title: "6. Decode 四重过滤卸载与活性解耦",
-      sub: "临驱逐懒写 · 四重准入漏斗 · 双向引用计数 GC · dl2: 直查恢复",
+      title: "6. Decode 驱逐前卸载、四重准入过滤与进程生命周期解耦",
+      sub: "驱逐前按需写回 · 四重准入过滤 · 双向引用计数 GC · dl2: 直接查询与恢复",
       badge: "Decode 卸载",
       badgeClass: "b-amber",
       repo: "vLLM-Ascend (peer_l1/decode_offload.py)",
-      contract: "仅卸载 ref_cnt==0 的本地生成块；多会话共享前缀引用归零才删键；Decode 宕机后 Prefill 仍可按确定性键直查恢复。",
+      contract: "仅将 ref_cnt==0 的本地生成块卸载至共享 L2。多会话共享前缀的引用计数归零后才删除对应键。Decode 进程故障后，Prefill 仍可通过确定性键直接查询并恢复 KV 数据。",
       modules: "peer_l1/decode_offload.py · peer_l1/hybrid.py · peer_l1/pressure.py",
-      proof: "较全量保存 Decode 缓存减少 99.1% 无效 PUT；150s 停顿叠加 48 路冷扫后多轮仍命中 87.7%（1.59x TTFT 加速）。",
+      proof: "与全量保存 Decode 缓存相比，无效 PUT 减少 99.1%。在 150s 停顿叠加 48 路冷数据扫描后，多轮对话的输出复用命中率仍为 87.7%（TTFT 加速比为 1.59x）。",
       demo: "05_decode_offload.html",
       doc: "../05_decode_eviction_offload_and_dl2_gc.md"
     },
     {
       id: "dramtier",
-      title: "7. 本地 Host DRAM 与稀疏分层解耦适配",
-      sub: "依赖倒置适配器 · 双域门控 (device/host) · 135 GiB 本地 DRAM 共享",
+      title: "7. Decode 本地 Host DRAM 共享读取与稀疏分层适配",
+      sub: "依赖倒置适配器 · 双存储域门控（device/host） · 135 GiB 本地 Host DRAM 分层共享",
       badge: "DRAM 分层",
       badgeClass: "b-purple",
       repo: "vLLM-Ascend (peer_l1/tier_adapter.py, layout_codec.py)",
-      contract: "核心模块不直接依赖具体分层实现；按存储域独立门控与编址，复用既有 RDMA 注册句柄，不拦截 HBM→Host 本地溢出。",
+      contract: "核心模块通过适配器与具体分层实现解耦。各存储域独立执行访问控制与编址，复用现有 RDMA 注册句柄，保留 HBM→Host 本地溢出路径。",
       modules: "peer_l1/tier_adapter.py · peer_l1/layout_codec.py · ascend_store/pool_scheduler.py",
-      proof: "64 卡挂载每卡 135 GiB Host DRAM：每 DP 维持 41k–44k 可借块，0 域错配拒绝，0 重复注册，ITL P50 -0.9%。",
+      proof: "64 卡测试中，每卡配置 135 GiB Host DRAM，每个 DP 实例维持 41k–44k 个可共享读取的 KV 块。存储域不匹配导致的访问拒绝为 0 次，重复注册为 0 次，ITL P50 -0.9%。",
       demo: "06_dram_tier_borrowing.html",
       doc: "../06_hisparse_decoupled_tier_adapter.md"
     },
     {
       id: "ha1024",
-      title: "8. 1024 卡扩展、分片高可用与实机排障",
-      sub: "8 分片目录 · O(1) 剪枝 · 块级隔离自愈 · 跨进程指标 · 多规模验证",
+      title: "8. 1024 卡扩展、分片高可用与实机故障排查",
+      sub: "8 分片目录 · O(1) 剪枝 · 块级故障隔离与自动恢复 · 跨进程指标 · 多规模验证",
       badge: "规模与容错",
       badgeClass: "b-red",
       repo: "vLLM-Ascend (directory.py, placement.py, worker.py, metrics.py)",
-      contract: "单分片失联仅 1/K 键空间降级写回；恢复带错峰与 4096 分块重建；读端强杀与 DMA 异常均由租约与块级隔离收口。",
+      contract: "单个目录分片失联时，仅对 1/K 的键空间执行降级写回。恢复时采用错峰调度与 4096 分块重建机制。通过租约和块级隔离处理读取进程强制终止及 DMA 异常。",
       modules: "peer_l1/directory.py · peer_l1/placement.py · peer_l1/worker.py · peer_l1/metrics.py",
-      proof: "128-Peer 仿真冷未命中 128 → 0 RPC（4.97ms）；实机单分片断网与恢复 100% HTTP 200，0 traceback。",
+      proof: "128-Peer 仿真中，冷缓存未命中时的 RPC 次数从 128 降至 0（4.97ms）。实机单分片断网及恢复期间，HTTP 200 响应占比为 100%，traceback 为 0 次。",
       demo: "07_superpod_1024_ha.html",
       doc: "../07_superpod_1024_scalability_and_reliability.md"
     }
   ];
 
   var CARDS = [
-    { num: "00", badge: "总体方案", cls: "b-blue", featured: true, isNew: true, title: "总体架构与端到端五路径数据流", desc: "串联 Router、引擎内核、Prefill/Decode 池化、本地 Host DRAM 与 Mooncake L2，切换 5 种典型请求链路看清模块边界。", demo: "00_overall_architecture.html", doc: "../README.md" },
-    { num: "01", badge: "路由与提示", cls: "b-blue", title: "Prefix-Home、负载均衡、Soft Cell 与 Hint 单播", desc: "切换 5 种路由场景，观察零 RPC 前缀键、负载倾斜抑制、拥塞卸载单播探测与 1024 卡跨 Cell 溢出策略。", demo: "01_router_hint.html", doc: "../01_router_prefix_home_and_peer_l1_hint.md" },
-    { num: "02", badge: "Exclusive + 水位", cls: "b-green", title: "Exclusive 池化与 0.78/0.84/0.88 三层水位", desc: "拖动 L2 内存水位滑块并模拟队列淘汰，理解 Lazy Last-Copy、三段空闲队列与纯内部根去重。", demo: "02_exclusive_gc.html", doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md" },
-    { num: "03", badge: "会话驻留", cls: "b-purple", title: "6 级会话驻留 vs 纯 LRU 抗冷扫描", desc: "注入一次性冷扫描冲击，对比纯 LRU 与 6 级分级策略（含 Cold-Backed 反转修复与 Tail-First）的存活率差异。", demo: "03_session_retention.html", doc: "../03_session_aware_kv_retention.md" },
-    { num: "04", badge: "Decode 借出", cls: "b-amber", title: "WAKEUP 按需 Pin 与异构融合重排", desc: "分 5 步演示 Decode 零计算借出、双缓冲异构解包，以及 64 卡实机修复的 SWA 块对齐与片上缓存 Tile 调优。", demo: "04_decode_lending.html", doc: "../04_decode_hbm_lending_and_hetero_repack.md" },
-    { num: "05", badge: "Decode 卸载", cls: "b-amber", title: "临驱逐四重过滤漏斗与活性解耦 GC", desc: "测试 6 类候选块在四重漏斗下的准入结果，演练多会话共享前缀防误删与 Decode 离线后的 dl2: 直查恢复。", demo: "05_decode_offload.html", doc: "../05_decode_eviction_offload_and_dl2_gc.md" },
-    { num: "06", badge: "DRAM 分层", cls: "b-purple", title: "本地 Host DRAM 与稀疏分层解耦适配", desc: "5 步展示 135 GiB 本地 Host DRAM 如何在双域门控下绕开 Decode NPU 被 Prefill 直接 RDMA 借用。", demo: "06_dram_tier_borrowing.html", doc: "../06_hisparse_decoupled_tier_adapter.md" },
-    { num: "07", badge: "1024 卡高可用", cls: "b-red", title: "分片目录故障隔离、O(1) 剪枝与块级自愈", desc: "注入分片断网、128-Peer 冷查、读端强杀与 DMA 异常，查看最小故障半径与自愈流程。", demo: "07_superpod_1024_ha.html", doc: "../07_superpod_1024_scalability_and_reliability.md" },
-    { num: "08", badge: "淘汰与双 Pin", cls: "b-cyan", isNew: true, title: "前缀安全叶子剥离与双 Pin 驻留路线", desc: "新增子方案：交互对比前缀打洞与叶子剥离，并拆解常驻保护（Demote 保哈希）与零常驻按需前沿两种路线。", demo: "08_prefix_safe_eviction_and_pin_modes.html", doc: "" },
-    { num: "09", badge: "实验与排障", cls: "b-green", isNew: true, title: "多规模实测看板与 9 个关键缺陷治理", desc: "新增子方案：汇总 32 卡 / 64 卡 / 闭环多轮 / 1024 卡仿真对照数据，以及实机暴露的 9 个核心系统缺陷与根因。", demo: "09_benchmark_and_production_pitfalls.html", doc: "" }
+    { num: "00", badge: "总体方案", cls: "b-blue", featured: true, isNew: true, title: "总体架构与 5 种端到端请求路径", desc: "切换 5 种典型请求路径，查看 Router、引擎内核、Prefill/Decode HBM 池化、Decode 本地 Host DRAM 共享读取与 Mooncake 共享 L2 的协作方式及接口边界。", demo: "00_overall_architecture.html", doc: "../README.md" },
+    { num: "01", badge: "路由与提示", cls: "b-blue", title: "Prefix-Home、负载均衡、Soft Cell 与 Hint 单播探测", desc: "切换 5 种路由场景，查看无需 RPC 的本地前缀键计算、负载均衡策略、拥塞卸载触发 HBM 对端命中时的单播探测，以及 1024 卡跨 Cell 溢出策略。", demo: "01_router_hint.html", doc: "../01_router_prefix_home_and_peer_l1_hint.md" },
+    { num: "02", badge: "Exclusive 与水位控制", cls: "b-green", title: "Exclusive 池化与 0.78/0.84/0.88 三级水位控制", desc: "调节 L2 内存水位并模拟队列淘汰，查看最后副本按需写回（Lazy Last-Copy）、三段式空闲队列及仅针对内部前缀根块的 L2 冗余副本回收机制。", demo: "02_exclusive_gc.html", doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md" },
+    { num: "03", badge: "会话驻留", cls: "b-purple", title: "冷数据扫描下的 6 级会话驻留策略与纯 LRU 对比", desc: "模拟一次性冷数据扫描，对比纯 LRU 与 6 级会话驻留策略下的缓存块存活率，查看 Cold-Backed 优先级反转修复与尾部优先淘汰（Tail-First）的作用。", demo: "03_session_retention.html", doc: "../03_session_aware_kv_retention.md" },
+    { num: "04", badge: "Decode KV 借出", cls: "b-amber", title: "Decode 闲置 KV 复用与异构布局融合重排", desc: "分 5 步演示 WAKEUP 按需 Pin、Decode 无额外计算的 HBM KV 借出与 Prefill 双缓冲异构解包，并说明 64 卡实机测试中的 SWA 块对齐修复与片上缓存 Tile 调优。", demo: "04_decode_lending.html", doc: "../04_decode_hbm_lending_and_hetero_repack.md" },
+    { num: "05", badge: "Decode 卸载", cls: "b-amber", title: "驱逐前四重准入过滤与进程生命周期解耦", desc: "测试 6 类候选块经过四重准入过滤后的卸载结果，演练引用计数 GC 如何避免误删多会话共享前缀，以及 Decode 离线后如何通过 dl2: 直接查询并恢复 KV 数据。", demo: "05_decode_offload.html", doc: "../05_decode_eviction_offload_and_dl2_gc.md" },
+    { num: "06", badge: "DRAM 分层", cls: "b-purple", title: "Decode 本地 Host DRAM 共享读取与稀疏分层适配", desc: "分 5 步展示双存储域门控下的共享读取流程。Prefill 通过 RDMA 直接读取 Decode 本地 135 GiB Host DRAM 中的 KV 数据，无需经过 Decode NPU。", demo: "06_dram_tier_borrowing.html", doc: "../06_hisparse_decoupled_tier_adapter.md" },
+    { num: "07", badge: "1024 卡高可用", cls: "b-red", title: "分片目录故障隔离、O(1) 剪枝与块级自动恢复", desc: "模拟目录分片断网、128-Peer 冷缓存查询、读取进程强制终止与 DMA 异常，查看故障影响范围、隔离机制及自动恢复流程。", demo: "07_superpod_1024_ha.html", doc: "../07_superpod_1024_scalability_and_reliability.md" },
+    { num: "08", badge: "淘汰与 Pin 模式", cls: "b-cyan", isNew: true, title: "前缀安全淘汰与两种 Pin 驻留模式", desc: "对比误淘汰父前缀块导致的前缀断链（Prefix Hole-Punching）与叶节点优先淘汰，查看常驻 Pin（Demote 保留哈希）和无常驻 Pin 的驱逐前沿按需 Pin 模式。", demo: "08_prefix_safe_eviction_and_pin_modes.html", doc: "" },
+    { num: "09", badge: "实验与排障", cls: "b-green", isNew: true, title: "多规模实测数据与 9 个关键缺陷分析", desc: "汇总 32 卡、64 卡、闭环多轮对话与 1024 卡仿真的对照数据，分析实机测试发现的 9 个关键系统缺陷及其根因。", demo: "09_benchmark_and_production_pitfalls.html", doc: "" }
   ];
 
   var isWeb = (location.protocol === "http:" || location.protocol === "https:");
@@ -333,10 +333,10 @@
         '<h3>' + item.title + '</h3>' +
         '<p>' + item.sub + '</p>' +
         '<div class="kv-list">' +
-          '<div class="kv-item"><strong>涉及组件层</strong><code>' + item.repo + '</code></div>' +
-          '<div class="kv-item"><strong>核心契约与边界</strong>' + item.contract + '</div>' +
+          '<div class="kv-item"><strong>相关组件</strong><code>' + item.repo + '</code></div>' +
+          '<div class="kv-item"><strong>接口约定与职责边界</strong>' + item.contract + '</div>' +
           '<div class="kv-item"><strong>主要模块路径</strong><code>' + item.modules + '</code></div>' +
-          '<div class="kv-item"><strong>实测验证结论</strong>' + item.proof + '</div>' +
+          '<div class="kv-item"><strong>测试与验证结果</strong>' + item.proof + '</div>' +
         '</div>' +
       '</div>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">' +
@@ -351,7 +351,7 @@
     var docHref = resolveDocHref(c.doc);
     var rightLink = docHref
       ? '<a href="' + docHref + '" style="color:var(--muted)">设计文档</a>'
-      : '<span style="font-size:12px;color:var(--muted)">页内含完整原理文</span>';
+      : '<span style="font-size:12px;color:var(--muted)">页内含完整原理说明</span>';
     el.innerHTML =
       '<div>' +
         '<div class="card-top"><span class="badge ' + c.cls + '">' + c.num + ' · ' + c.badge + '</span>' + (c.isNew ? '<span class="tag-new">新增</span>' : '') + '</div>' +
@@ -359,7 +359,7 @@
         '<p>' + c.desc + '</p>' +
       '</div>' +
       '<div class="card-foot">' +
-        '<a href="' + c.demo + '">打开交互设计页 →</a>' +
+        '<a href="' + c.demo + '">打开交互式设计页 →</a>' +
         rightLink +
       '</div>';
     cardGrid.appendChild(el);

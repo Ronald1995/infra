@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>04 · Decode 闲置借出、WAKEUP 按需 Pin 与异构融合重排</title>
+<title>04 · Decode 闲置 KV 复用、WAKEUP 按需 Pin 与异构布局融合重排</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -70,8 +70,8 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>04 · Decode 闲置借出（WAKEUP 按需 Pin）与异构融合 Triton 重排</h1>
-  <p class="sub">按步骤切换 5 个执行阶段，观察 Decode 端如何零计算借出多轮回复块，以及 64 卡实机修复的两个异构配置与算子问题。</p>
+  <h1>04 · Decode 闲置 KV 复用（Decode Lending）、WAKEUP 按需 Pin 与 Triton 融合异构布局重排</h1>
+  <p class="sub">切换 5 个执行阶段，查看 Prefill 如何复用 Decode HBM 中的闲置 KV 块，以及 Decode 如何在不增加计算开销的情况下借出这些块。对比 64 卡实机测试中发现的异构布局配置与重排算子问题及其修复效果。</p>
 
   <div class="steps" id="steps"></div>
 
@@ -83,10 +83,10 @@
         <p id="stDesc" style="margin:0;color:var(--muted)"></p>
       </div>
       <div class="box">
-        <h3>64 卡实机异构缺陷修复对比（点击切换）</h3>
+        <h3>64 卡实机异构布局问题修复前后对比（点击切换）</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
           <button class="btn active" id="fixOn" type="button">修复后（生产配置）</button>
-          <button class="btn" id="fixOff" type="button">修复前（默认推导参数）</button>
+          <button class="btn" id="fixOff" type="button">修复前（默认推导配置）</button>
         </div>
         <div id="fixInfo" style="font-size:12.5px;color:var(--muted)"></div>
       </div>
@@ -96,25 +96,25 @@
   <article class="card prose">
     <h2>原理与工程设计说明</h2>
 
-    <h3>一、为什么多轮对话里 Decode 生成的 KV 白白浪费了</h3>
-    <p>PD 分离部署中，Prefill 负责处理输入 Prompt 并把 KV 传给 Decode，随后由 Decode 逐 token 生成回复。一旦回复结束进入下一轮对话，上一轮的回复文本会拼进下一轮 Prompt。因为 Decode 默认以 <code>kv_consumer</code> 角色运行，不回写共享池，Prefill 侧也没有这些新生成 token 的 KV，下一轮只能重新计算整段回复。长回复或思维链（CoT）场景下，这部分重复 Prefill 占了可观的算力。</p>
+    <h3>一、多轮对话中 Decode 生成的 KV 为何需要重复计算</h3>
+    <p>在 Prefill 与 Decode 分离（PD 分离）部署中，Prefill 处理输入提示词（Prompt），并将 KV 传输至 Decode。随后，Decode 逐个生成 Token。进入下一轮对话时，上一轮回复会作为新 Prompt 的一部分。Decode 默认以 <code>kv_consumer</code> 角色运行，不将生成阶段新增的 KV 写回共享缓存池。由于 Prefill 本地也没有这些 KV，下一轮需要重新计算上一轮整段回复对应的 KV。在长回复或思维链（CoT）场景下，这部分重复计算会增加 Prefill 的算力开销。</p>
 
-    <h3>二、四个核心设计原则</h3>
+    <h3>二、Decode 闲置 KV 复用的四项设计原则</h3>
     <ol>
-      <li><strong>Decode 端零计算、零重排、零常驻预留</strong>：Decode 的核心约束是单步延迟（ITL）。如果让 Decode 在生成结束后做格式转换或常驻锁定 HBM，会直接拉高 ITL 甚至缩水并发。本方案里，Decode 仅在后台用无锁 <code>PlacementPoller</code> 发布已完结 <code>local_compute</code> 块的元信息，不改排布，也不提前锁定物理块。</li>
-      <li><strong><code>EngineCoreProc.WAKEUP</code> 实现空闲期 &lt;1ms 按需 Pin</strong>：vLLM 调度线程在没有活跃推理请求时会休眠等待输入队列。若不在核心引擎增加唤醒机制，Prefill 发起借用请求时必须等下一条 Decode 推理请求到达才能被处理。在 vLLM V1 Core 原生加入 <code>EngineCoreRequestType.WAKEUP</code> 后，控制面收件箱（<code>ControlInbox</code>）可以在 1ms 内唤醒调度线程，只把本次待借的物理块瞬时 <code>touch</code> 锁住，不空跑 NPU 前向计算，也不破坏 DP 锁步；Prefill 拉完立刻 <code>release</code> 解除锁定。</li>
-      <li><strong>ITL 门控保护（<code>DecodeLender</code>）</strong>：Decode 并发请求数、等待队列、HBM 空闲比例或单步耗时滑动平均（<code>step_ewma_ms</code>，按多 Token 预测步长折算）一旦超过阈值，<code>device_gate</code> 立即关闭，拒绝借出 GPU HBM，保证在线 Decode 延迟不受干扰。</li>
-      <li><strong>Prefill 侧双缓冲 <code>_StageSlot</code> + 融合 Triton 异构重排</strong>：生产中 Prefill 常采用 <code>TP=1, PCP=8</code> 序列分片布局，而 Decode 常采用 <code>TP=4, PCP=1</code> 张量并行布局，且混合注意力模型里 SWA、MQA、Summary 的块大小各不相同。Prefill 侧开辟双缓冲暂存槽（可配至 4 槽），一边异步 RDMA 拉取 Decode 4 个 TP rank 的原生分片，一边调用融合 Triton 核一次性解包写入目标布局，把传输与重排重叠。</li>
+      <li><strong>Decode 端无额外计算、无布局重排、无常驻 HBM 预留</strong>。Decode 端的关键性能约束是 Token 间延迟（ITL）。在生成结束后执行格式转换或长期锁定 HBM 物理块，可能增加 ITL 并降低可支持的并发请求数。Decode 仅通过后台无锁运行的 <code>PlacementPoller</code> 发布已完成生成的 <code>local_compute</code> 块的元数据，保留原生布局，且不预先锁定物理块。</li>
+      <li><strong><code>EngineCoreProc.WAKEUP</code> 支持空闲期按需锁定（Pin），唤醒延迟 &lt;1ms</strong>。没有活跃推理请求时，vLLM 调度线程会休眠，等待输入队列中的新请求。缺少独立唤醒机制时，Prefill 发起的 Decode KV 复用请求需要等到下一条 Decode 推理请求到达后才能处理。在 vLLM V1 Core 中引入 <code>EngineCoreRequestType.WAKEUP</code> 后，控制面收件箱（<code>ControlInbox</code>）可在 1ms 内唤醒调度线程。调度线程仅对本次借出的物理块调用 <code>touch</code> 进行短时锁定，无需执行额外的 NPU 前向计算，并保持数据并行（DP）锁步执行。Prefill 完成读取后立即调用 <code>release</code> 解除锁定。</li>
+      <li><strong>ITL 与负载门控（<code>DecodeLender</code>）</strong>。门控依据包括 Decode 并发请求数、等待队列长度、HBM 空闲比例以及单步耗时的指数加权移动平均值（<code>step_ewma_ms</code>，按多 Token 预测步长折算）。当并发请求数、等待队列长度或单步耗时超过相应上限，或 HBM 空闲比例低于下限时，<code>device_gate</code> 立即关闭，暂停借出 Decode HBM 中的 KV 块，以降低对在线 Decode 延迟的影响。</li>
+      <li><strong>Prefill 侧 <code>_StageSlot</code> 双缓冲与 Triton 融合异构布局重排</strong>。生产环境中，Prefill 通常采用 <code>TP=1, PCP=8</code> 的序列分片布局，Decode 通常采用 <code>TP=4, PCP=1</code> 的张量并行布局。混合注意力模型中的 SWA、MQA 和 Summary 还具有不同的块大小。Prefill 侧采用双缓冲暂存槽（最多可配置 4 槽），通过 RDMA 异步读取 Decode 侧 4 个 TP rank 的原生分片。同时，Triton 融合算子对已到达的分片执行解包和重排，并按目标布局写入 HBM，使数据传输与布局重排在流水线中重叠执行。</li>
     </ol>
 
-    <h3>三、64 卡真机踩出的两个关键问题</h3>
+    <h3>三、64 卡实机测试发现的两项关键问题</h3>
     <ul>
-      <li><strong>SWA 块大小推导失配（<code>owner_rejections_domain: 1,760 → 0</code>）</strong>：混合布局在 <code>TP=4</code> 下默认会自动将 Decode 的滑动窗口块大小推导为 <code>16</code>，而 Prefill 侧是 <code>128</code>，导致块域校验失败被拒收。显式对齐 Decode 侧 <code>swa_block_size = 128</code> 后，跨机域拒收清零。</li>
-      <li><strong>融合 Triton scatter tile 上限过小导致 100% 回退</strong>：当 <code>swa_block_size = 128</code> 时，单个低比特 SWA 块元素数为 <code>128 × 16 = 2048</code>，恰好超过 <code>pull_worker.py</code> 里写死的 <code>_HETERO_NHD_SCATTER_MAX_TILE_ELEMS = 1024</code>，导致全部回退到逐块 PyTorch 循环，在超长请求上拖慢 30 秒以上。将该上限提高至 <code>2048</code>（约占 64 KiB 片上高速缓存，远低于硬件 256 KiB 上限）后，32 张 Decode 卡全部恢复融合 Triton 路径（<code>fallback = 0</code>）。</li>
+      <li><strong>SWA 块大小推导不一致（<code>owner_rejections_domain: 1,760 → 0</code>）</strong>。在混合布局和 <code>TP=4</code> 配置下，Decode 侧默认推导出的滑动窗口注意力（SWA）块大小为 <code>16</code>，与 Prefill 侧的 <code>128</code> 不一致，导致跨节点 KV 复用请求因块域校验失败而被拒绝。在 Decode 侧显式设置 <code>swa_block_size = 128</code> 后，两侧块大小一致，块域校验拒绝次数降至零。</li>
+      <li><strong>Triton 融合 scatter 算子的 tile 元素数上限过低，导致 100% 回退</strong>。当 <code>swa_block_size = 128</code> 时，单个低比特 SWA 块的元素数为 <code>128 × 16 = 2048</code>，超过 <code>pull_worker.py</code> 中硬编码的上限 <code>_HETERO_NHD_SCATTER_MAX_TILE_ELEMS = 1024</code>。因此，所有重排操作均回退至 PyTorch 逐块循环，超长请求的处理耗时增加 30 秒以上。将上限提高至 <code>2048</code>（约占 64 KiB 片上高速缓存，低于硬件上限 256 KiB）后，32 张 Decode 卡均恢复使用 Triton 融合算子（<code>fallback = 0</code>）。</li>
     </ul>
 
     <div class="note">
-      <strong>适用区间与实测结论：</strong>在 64 路 × 5 轮、每轮生成 2,560 tokens 的闭环多轮测试中，第 2–5 轮有 <strong>91.4%（234/256）</strong> 的请求直接从 Decode HBM 复用全部生成块，整体吞吐提升 3.2%、TTFT 降低 3.6%、ITL P99 反而降低 10.7%。64 卡真权重闭环突发命中率达 <strong>98.4%（1,536/1,561 块）</strong> 且 greedy 输出逐比特一致。但在 64 路 × 每轮 8,192 tokens 的超长思维链压测中，总生成量超过 Decode 约 8k 块的暂存上限，命中率回落到 57.0%——这类超长停顿或大输出量场景需要配合 <a href="05_decode_offload.html">05 · Decode 临驱逐卸载</a> 或 <a href="06_dram_tier_borrowing.html">06 · 本地 Host DRAM 分层</a> 来承接。
+      <strong>适用范围与实测结果。</strong>在 64 路 × 5 轮、每轮生成 2,560 tokens 的多轮闭环测试中，第 2–5 轮有 <strong>91.4%（234/256）</strong> 的请求可直接复用 Decode HBM 中上一轮回复的全部 KV 块。整体吞吐量提升 3.2%，首 Token 延迟（TTFT）降低 3.6%，Token 间延迟的第 99 百分位数（ITL P99）降低 10.7%。在使用真实模型权重的 64 卡闭环突发测试中，KV 块命中率为 <strong>98.4%（1,536/1,561 块）</strong>，贪心解码（greedy）输出逐比特一致。在 64 路 × 每轮 8,192 tokens 的超长思维链压力测试中，生成的 KV 块总量超过 Decode 侧约 8k 块的暂存容量上限，命中率降至 57.0%。对于轮次间隔较长或输出量较大的场景，需要结合 <a href="05_decode_offload.html">05 · Decode 驱逐前卸载</a> 或 <a href="06_dram_tier_borrowing.html">06 · 本地 Host DRAM 分层共享</a> 延长 KV 的可复用时间。
     </div>
   </article>
 </div>
@@ -129,34 +129,34 @@
 
   var STEPS = [
     {
-      label: "1. Turn-1 生成与无锁登记",
-      title: "Decode 完成回复生成，PlacementPoller 无锁登记已完结块",
-      desc: "Decode 生成结束后，新块引用归零进入本机缓存（origin='local_compute'）。后台 PlacementPoller 无锁扫描新增块并通过 ZMQ 同步给 Prefill 的 PlacementTable，Decode 推理主线程不阻塞，也不预占额外 HBM。",
-      hl: "d", arrow: "M 270 110 L 385 110", aColor: "#7c3aed", aLabel: "无锁 PlacementPoller 发布块目录"
+      label: "1. 首轮生成与无锁登记",
+      title: "Decode 完成回复生成，PlacementPoller 无锁登记 KV 块",
+      desc: "Decode 完成生成后，新增 KV 块的引用计数降为零，随后进入本地缓存（origin='local_compute'）。后台 PlacementPoller 无锁扫描新增块，通过 ZMQ 将块元数据同步至 Prefill 侧的 PlacementTable。该过程不阻塞 Decode 推理主线程，也不预留额外的 HBM 空间。",
+      hl: "d", arrow: "M 270 110 L 385 110", aColor: "#7c3aed", aLabel: "PlacementPoller 无锁发布块元数据"
     },
     {
-      label: "2. Turn-2 查表与门控校验",
-      title: "Prefill 收到下一轮请求，O(1) 命中 Decode 块并发送 reserve",
-      desc: "Prefill 收到包含上一轮回复的新请求，直接在本地 PlacementTable 以 O(1) 开销定位目标 Decode 节点，跳过无效广播。向 Decode 发 reserve 时，Decode 仅在 ITL 与负载门控放行时才受理。",
-      hl: "g", arrow: "M 650 110 L 520 110", aColor: "#2563eb", aLabel: "O(1) 本地预过滤命中 → ZMQ reserve"
+      label: "2. 下一轮查表与门控校验",
+      title: "Prefill 以 O(1) 时间复杂度定位 Decode KV 块并发送 reserve",
+      desc: "Prefill 收到包含上一轮回复的新请求后，在本地 PlacementTable 中以 O(1) 时间复杂度定位目标 Decode 节点，跳过广播探测。随后，Prefill 向目标节点发送 reserve 请求。仅当 ITL 与负载门控均通过时，Decode 才受理该请求。",
+      hl: "g", arrow: "M 650 110 L 520 110", aColor: "#2563eb", aLabel: "O(1) 本地查表命中 → ZMQ reserve"
     },
     {
-      label: "3. WAKEUP <1ms 按需 Pin",
-      title: "EngineCoreProc.WAKEUP 唤醒调度线程，瞬时按需锁定目标块",
-      desc: "即使 Decode 当前没有活跃推理请求，原生 WAKEUP 也能在 1ms 内唤醒调度线程消费 ControlInbox，仅对本次借出的物理块做瞬时 Pin，不触发空跑前向计算，不破坏 DP 锁步。",
-      hl: "w", arrow: "M 455 155 L 235 190", aColor: "#d97706", aLabel: "WAKEUP <1ms → ControlInbox 按需 Pin"
+      label: "3. WAKEUP 唤醒（<1ms）与按需 Pin",
+      title: "EngineCoreProc.WAKEUP 唤醒调度线程，按需短时锁定目标块",
+      desc: "即使 Decode 当前没有活跃推理请求，WAKEUP 也能在 1ms 内唤醒调度线程，处理 ControlInbox 中的控制请求。调度线程仅对本次借出的物理块执行短时 Pin，无需额外的前向计算，并保持 DP 锁步执行。",
+      hl: "w", arrow: "M 455 155 L 235 190", aColor: "#d97706", aLabel: "WAKEUP 唤醒 <1ms → ControlInbox 按需 Pin"
     },
     {
-      label: "4. 原生格式异步拉取",
-      title: "Prefill 按 Decode 原生布局 (TP4, PCP1) 异步拉入 _StageSlot",
-      desc: "Decode 端不做 Transpose 或拼接计算。Prefill 侧的双缓冲 _StageSlot 通过传输引擎并发拉取 Decode 4 个 TP rank 的原生分片（含 Partial Summary 尾块），传输与重排流水线重叠。",
-      hl: "s", arrow: "M 270 220 L 420 220", aColor: "#059669", aLabel: "零计算原生拉取异构分片 (TP4, PCP1)"
+      label: "4. 异步读取原生布局分片",
+      title: "Prefill 将 Decode 原生布局（TP4, PCP1）的分片异步读入 _StageSlot",
+      desc: "Decode 端无需执行转置（Transpose）或拼接操作。Prefill 侧通过传输引擎并发读取 Decode 侧 4 个 TP rank 的原生分片（含 Partial Summary 尾块），并写入双缓冲暂存槽 _StageSlot，使数据传输与布局重排在流水线中重叠执行。",
+      hl: "s", arrow: "M 270 220 L 420 220", aColor: "#059669", aLabel: "异步读取 Decode 原生分片（TP4, PCP1）"
     },
     {
-      label: "5. 融合 Triton 重排并释放 Pin",
-      title: "Prefill 在 _StageSlot 内完成异构解包写入 (TP1, PCP8)，立即 release",
-      desc: "融合 Triton 核一次性将 Decode 分片重排写入 Prefill 目标 HBM 块，随后发 ZMQ release 立即解除 Decode Pin。64 卡闭环实测多轮输出命中 98.4%，greedy 校验逐比特一致。",
-      hl: "p", arrow: "M 605 220 L 705 220", aColor: "#059669", aLabel: "融合 Triton 重排写入 P HBM + release Pin"
+      label: "5. Triton 融合重排与解除锁定",
+      title: "Prefill 从 _StageSlot 解包并按目标布局（TP1, PCP8）写入，随后立即执行 release",
+      desc: "Triton 融合算子在一次调用中完成 Decode 分片的布局重排，并写入 Prefill 目标 HBM 块。随后，Prefill 立即发送 ZMQ release 请求，解除 Decode 侧的物理块锁定。64 卡闭环突发测试中，KV 块命中率为 98.4%，贪心解码（greedy）输出逐比特一致。",
+      hl: "p", arrow: "M 605 220 L 705 220", aColor: "#059669", aLabel: "Triton 融合重排写入 Prefill HBM → release"
     }
   ];
 
@@ -189,35 +189,35 @@
       '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' + st.aColor + '"/></marker></defs>' +
       '<rect x="25" y="45" width="245" height="225" rx="12" ' + boxStyle("d") + '/>' +
       '<text x="42" y="72" fill="currentColor" font-size="14" font-weight="700">Decode 节点（TP4, PCP1）</text>' +
-      '<text x="42" y="94" fill="#64748b" font-size="11.5">• 原生混合注意力布局 (MQA/SWA/Summary)</text>' +
-      '<text x="42" y="114" fill="#64748b" font-size="11.5">• 零计算 / 零重排 / 零常驻预留</text>' +
+      '<text x="42" y="94" fill="#64748b" font-size="11.5">• 混合注意力布局（MQA/SWA/Summary）</text>' +
+      '<text x="42" y="114" fill="#64748b" font-size="11.5">• 无额外计算、重排或常驻预留</text>' +
       '<rect x="42" y="155" width="210" height="44" rx="8" ' + boxStyle("w") + '/>' +
       '<text x="54" y="176" fill="currentColor" font-size="12" font-weight="700">ControlInbox + WAKEUP (&lt;1ms)</text>' +
-      '<text x="54" y="192" fill="#d97706" font-size="11">按需 Pin → 拉完立刻 release</text>' +
+      '<text x="54" y="192" fill="#d97706" font-size="11">按需 Pin → 读取后立即 release</text>' +
       '<rect x="42" y="210" width="210" height="46" rx="8" fill="rgba(5,150,105,0.12)" stroke="#059669"/>' +
-      '<text x="54" y="230" fill="#059669" font-size="12" font-weight="700">Decode 原生 KV 块 (HBM/DRAM)</text>' +
+      '<text x="54" y="230" fill="#059669" font-size="12" font-weight="700">Decode 原生 KV 块（HBM/DRAM）</text>' +
       '<text x="54" y="246" fill="#64748b" font-size="11">含 Partial Summary 尾块</text>' +
 
       '<rect x="385" y="55" width="135" height="100" rx="10" ' + boxStyle("g") + '/>' +
       '<text x="398" y="82" fill="currentColor" font-size="12.5" font-weight="700">PlacementTable</text>' +
       '<text x="398" y="102" fill="#64748b" font-size="11">+ DecodeLender</text>' +
-      '<text x="398" y="122" fill="#7c3aed" font-size="11" font-weight="700">双域 Gate 保护</text>' +
-      '<text x="398" y="140" fill="#059669" font-size="11">ITL 劣化 &lt; 2%</text>' +
+      '<text x="398" y="122" fill="#7c3aed" font-size="11" font-weight="700">ITL 与负载门控</text>' +
+      '<text x="398" y="140" fill="#059669" font-size="11">ITL 增幅 &lt; 2%</text>' +
 
       '<rect x="420" y="185" width="185" height="85" rx="10" ' + boxStyle("s") + '/>' +
       '<text x="434" y="210" fill="currentColor" font-size="12.5" font-weight="700">_StageSlot 双缓冲</text>' +
-      '<text x="434" y="230" fill="#059669" font-size="11.5" font-weight="700">融合 Triton Repack</text>' +
+      '<text x="434" y="230" fill="#059669" font-size="11.5" font-weight="700">Triton 融合重排</text>' +
       '<text x="434" y="248" fill="#64748b" font-size="11">TP4/PCP1 → TP1/PCP8</text>' +
-      '<text x="434" y="263" fill="#2563eb" font-size="10.5">tile 上限=' + (fixed ? '2048 (0 fallback)' : '1024 (100% 回退循环)') + '</text>' +
+      '<text x="434" y="263" fill="#2563eb" font-size="10.5">tile 上限=' + (fixed ? '2048（0 次回退）' : '1024（100% 回退）') + '</text>' +
 
       '<rect x="650" y="45" width="245" height="225" rx="12" ' + boxStyle("p") + '/>' +
       '<text x="668" y="72" fill="currentColor" font-size="14" font-weight="700">Prefill 节点（TP1, PCP8）</text>' +
-      '<text x="668" y="94" fill="#64748b" font-size="11.5">• 目标布局：PCP8 序列分片</text>' +
-      '<text x="668" y="114" fill="#64748b" font-size="11.5">• SWA 块大小=' + (fixed ? '128 对齐一致' : 'D=16 vs P=128 失配') + '</text>' +
+      '<text x="668" y="94" fill="#64748b" font-size="11.5">• 目标布局为 PCP8 序列分片</text>' +
+      '<text x="668" y="114" fill="#64748b" font-size="11.5">• SWA 块大小=' + (fixed ? '128（已对齐）' : 'D=16、P=128（不一致）') + '</text>' +
       '<rect x="668" y="185" width="210" height="72" rx="8" fill="rgba(37,99,235,0.12)" stroke="#2563eb"/>' +
       '<text x="680" y="208" fill="#2563eb" font-size="12" font-weight="700">Prefill HBM 目标块</text>' +
-      '<text x="680" y="226" fill="#64748b" font-size="11">跳过上一轮回复重算</text>' +
-      '<text x="680" y="244" fill="#059669" font-size="11" font-weight="700">闭环命中 91.4%–98.4%</text>' +
+      '<text x="680" y="226" fill="#64748b" font-size="11">免于重算上一轮回复的 KV</text>' +
+      '<text x="680" y="244" fill="#059669" font-size="11" font-weight="700">请求命中 91.4% / 块命中 98.4%</text>' +
 
       '<path d="' + st.arrow + '" fill="none" stroke="' + st.aColor + '" stroke-width="3.2" class="flow" marker-end="url(#arr)"/>' +
       '<text x="290" y="302" fill="' + st.aColor + '" font-size="12.5" font-weight="700">当前阶段：' + st.aLabel + '</text>';
@@ -231,13 +231,13 @@
       fixInfo.innerHTML =
         '<span class="pill p-ok">owner_rejections_domain = 0</span>' +
         '<span class="pill p-ok">Triton scatter fallback = 0</span>' +
-        '<span class="pill p-info">64 卡真权重校验通过</span>' +
-        '<p style="margin:8px 0 0">1) 显式对齐 Decode 侧 <code>swa_block_size = 128</code>，消除与 Prefill 的块大小错配；2) 将 <code>_HETERO_NHD_SCATTER_MAX_TILE_ELEMS</code> 从 1024 提高至 2048（约占 64 KiB 片上高速缓存，低于硬件上限），恢复全卡融合 Triton 路径。</p>';
+        '<span class="pill p-info">64 卡真实模型权重校验通过</span>' +
+        '<p style="margin:8px 0 0">1) 在 Decode 侧显式设置 <code>swa_block_size = 128</code>，使 SWA 块大小与 Prefill 侧一致。2) 将 <code>_HETERO_NHD_SCATTER_MAX_TILE_ELEMS</code> 从 1024 提高至 2048（约占 64 KiB 片上高速缓存，低于硬件上限），所有 Decode 卡均恢复使用 Triton 融合算子。</p>';
     } else {
       fixInfo.innerHTML =
         '<span class="pill p-err">owner_rejections_domain = 1,760</span>' +
-        '<span class="pill p-err">100% 回退 PyTorch 循环</span>' +
-        '<p style="margin:8px 0 0">修复前：1) 混合布局在 TP=4 下默认推导 <code>swa_block_size = 16</code>，与 Prefill 的 128 失配导致域拒收；2) 128×16 = 2048 超过硬编码的 1024 tile 上限，迫使异构散射全部退回慢速循环并在长请求上引发超时。</p>';
+        '<span class="pill p-err">100% 回退至 PyTorch 逐块循环</span>' +
+        '<p style="margin:8px 0 0">1) 在混合布局和 TP=4 配置下，Decode 侧默认推导出 <code>swa_block_size = 16</code>，与 Prefill 侧的 128 不一致，导致请求因块域校验失败而被拒绝。2) 单个 SWA 块的元素数为 128×16 = 2048，超过硬编码的 tile 元素数上限 1024，导致异构布局的 scatter 操作全部回退至 PyTorch 逐块循环，并引发长请求超时。</p>';
     }
   }
 

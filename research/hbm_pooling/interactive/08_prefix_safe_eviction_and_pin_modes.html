@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>08 · 前缀安全叶子剥离与双 Pin 驻留路线（常驻保护 vs 按需前沿）</title>
+<title>08 · 前缀安全的叶块剥离与两种 Pin 驻留模式（常驻保护与按需前沿保护）</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -85,26 +85,26 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>08 · 前缀安全叶子剥离与双 Pin 驻留路线（常驻保护 vs 按需前沿）</h1>
-  <p class="sub">本篇总结自满 HBM 长稳态压测中暴露的深层根因：演示前缀打洞与叶子剥离的差异，并对比常驻保护与按需前沿两套隔离驻留模式。</p>
+  <h1>08 · 前缀安全的叶块剥离与两种 Pin 驻留模式（常驻保护与按需前沿保护）</h1>
+  <p class="sub">本篇分析满 HBM 长时间稳态压测中发现的缓存命中率与调度性能问题，演示前缀断链与叶块剥离对前缀命中的影响，并对比常驻保护与按需前沿保护两种相互隔离的驻留模式。</p>
 
   <section class="panel">
     <h2 class="sim-h">
-      <span>A. 前缀树淘汰仿真：无保护打洞 vs 前缀安全叶子剥离（Leaf-Peeling）</span>
+      <span>A. 前缀树淘汰仿真：前缀断链与前缀安全的叶块剥离（Leaf-Peeling）</span>
       <span style="display:flex;gap:8px">
         <button class="btn active" id="btnStepPeel" type="button">淘汰 1 个块</button>
         <button class="btn" id="btnResetPeel" type="button">重置前缀链</button>
       </span>
     </h2>
-    <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">假设一条 5 块长前缀链 <code>B0 → B1 → B2 → B3 → B4</code>。观察只按旧时间戳踢出中间/根块（左侧）与按 <code>live_children == 0</code> 从尾部剥离叶子（右侧）对后续请求可命中前缀长度的影响。</p>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">假设前缀链由 5 个块组成，即 <code>B0 → B1 → B2 → B3 → B4</code>。左侧仅按访问时间戳淘汰块，可能先淘汰根块或中间块。右侧仅从链尾剥离满足 <code>live_children == 0</code> 的叶块。逐步淘汰后，可对比两种策略下后续请求可命中的连续前缀长度。</p>
     <div class="grid2">
       <div class="box">
-        <h3>无前缀树保护（淘汰父块打洞）</h3>
+        <h3>无前缀树保护（先淘汰父块导致前缀断链）</h3>
         <div class="chain" id="holeChain"></div>
         <div id="holeStat" style="font-size:12.5px;color:var(--muted)"></div>
       </div>
       <div class="box">
-        <h3>前缀安全叶子剥离（仅淘汰 <code>live_children == 0</code>）</h3>
+        <h3>前缀安全的叶块剥离（仅淘汰 <code>live_children == 0</code> 的块）</h3>
         <div class="chain" id="peelChain"></div>
         <div id="peelStat" style="font-size:12.5px;color:var(--muted)"></div>
       </div>
@@ -113,12 +113,12 @@
 
   <section class="panel">
     <h2 class="sim-h">
-      <span>B. 常驻保护模式 vs 按需前沿模式：HBM 容量布局与运行特征对比</span>
+      <span>B. 常驻保护与按需前沿保护：HBM 容量分配与运行特征对比</span>
     </h2>
     <div class="ctrl-row">
-      <button class="btn active" id="modeResident" type="button">路线一：常驻保护（Resident Pin + Demote 保哈希）</button>
-      <button class="btn" id="modeResidentOld" type="button">对照组：早期常驻保护（淘汰清空变白板）</button>
-      <button class="btn" id="modeFrontier" type="button">路线二：按需前沿（On-Demand Frontier Pin）</button>
+      <button class="btn active" id="modeResident" type="button">模式一：常驻保护（Resident Pin + Demote 保留本地哈希）</button>
+      <button class="btn" id="modeResidentOld" type="button">对照组：早期常驻保护（释放时清除块哈希）</button>
+      <button class="btn" id="modeFrontier" type="button">模式二：按需前沿保护（On-Demand Frontier Pin）</button>
     </div>
 
     <div class="bar-wrap" id="hbmBar"></div>
@@ -134,53 +134,53 @@
   <article class="panel prose">
     <h2>原理与工程设计说明</h2>
 
-    <h3>一、满 HBM 压测暴露的三个深层根因</h3>
-    <p>在 32 卡高并发压测进入满 HBM 稳态后，即使启用了 Exclusive 懒写和路由提示，本卡 L1 命中率一度仍低于纯 Mooncake 基线。通过逐块追踪 <code>free_block_queue</code> 与探测日志，定位到三个核心根因：</p>
+    <h3>一、满 HBM 稳态压测中的三个主要问题及其根因</h3>
+    <p>在 32 卡高并发压测进入满 HBM 稳态后，即使已启用 Exclusive 按需写回（Lazy Last-Copy）和路由提示，本地 L1 命中率仍一度低于纯 Mooncake 基线。通过逐块追踪 <code>free_block_queue</code> 的状态变化并分析探测日志，定位到以下三个问题。</p>
     <ol>
-      <li><strong>前缀打洞孤立后缀（造成 41.6% 探测局部命中归零、命中率下降 11.4 个百分点）</strong>：前缀缓存按从头到尾的连续哈希链匹配。早期淘汰按块访问时间或重复标记排序，一旦先踢掉靠前的父前缀块（例如 <code>B0</code>），后面仍留在 HBM 里的 <code>B1..B4</code> 虽然占着显存，却在 <code>find_longest_cache_hit()</code> 里全部失链不可命中，变成死块。同时在混合注意力模型里，MQA 块大小（128）与 Summary 块大小（1024）相差 8 倍，若按块编号 <code>-block_pos</code> 淘汰，两组会在不同 token 位置错位淘汰，残留无法配对的死 Summary 块。</li>
-      <li><strong>大池排序持锁阻塞调度</strong>：单机 HBM 有 40k–60k 块，早期 <code>_evict()</code> 在持有 <code>owner._lock</code> 的临界区内执行全量扫描、排序和批量淘汰，持锁时长达到 50–80 ms，直接拉高并发请求排队延迟。</li>
-      <li><strong>淘汰缓冲块被清空成白板，浪费有效 L1 容量</strong>：为了给新请求留出 8%–10% 的空闲并发缓冲，早期常驻保护在释放块时提前调用了 <code>evict_blocks()</code> 清除 <code>block_hash</code>。这导致本可用于本机 L1 复用的数千个缓冲块全部变成空哈希白板，平白损失 10%–20% 的有效缓存容量。</li>
+      <li><strong>前缀断链（Prefix Hole-Punching）导致后缀块孤立（41.6% 的探测中局部命中数降至零，命中率下降 11.4 个百分点）</strong>：前缀缓存从链首开始，沿连续的哈希链依次匹配。早期淘汰策略按块访问时间或重复标记排序。若先淘汰父前缀块（例如 <code>B0</code>），后续的 <code>B1..B4</code> 虽仍占用 HBM，但因前缀断链，<code>find_longest_cache_hit()</code> 无法命中这些块。在混合注意力模型中，MQA 的块大小为 128，Summary 的块大小为 1024，后者为前者的 8 倍。若按块编号 <code>-block_pos</code> 确定淘汰顺序，两组的淘汰边界会对应不同的 token 位置，导致部分 Summary 块因无法配对而无法复用。</li>
+      <li><strong>大规模块池的持锁排序阻塞调度</strong>：单机 HBM 块池包含 40k–60k 个块。早期 <code>_evict()</code> 在持有 <code>owner._lock</code> 的临界区内执行全量扫描、排序和批量淘汰，单次持锁时间达到 50–80 ms，增加了并发请求的排队延迟。</li>
+      <li><strong>提前清除缓冲块哈希导致有效 L1 容量损失</strong>：为给新请求预留 8%–10% 的空闲并发缓冲，早期常驻保护模式在释放块时提前调用 <code>evict_blocks()</code> 清除 <code>block_hash</code>。数千个原本可供本地 L1 复用的缓冲块因此变为空哈希空闲块，导致有效缓存容量损失 10%–20%。</li>
     </ol>
 
-    <h3>二、共性基础修复：叶子剥离、Token 偏移对齐与降锁</h3>
+    <h3>二、两种模式的共用优化：叶块剥离、token 偏移对齐与缩短持锁时间</h3>
     <ul>
-      <li><strong>前缀安全叶子剥离（Leaf-Peeling）</strong>：每个被跟踪块记录 <code>parent_ident</code> 与 <code>live_children</code> 计数。淘汰最小堆与重复块回收（<code>evict_duplicate_for_room</code>）严格只允许淘汰 <code>live_children == 0</code> 的叶子块；剥离叶子后递减父块 <code>live_children</code>，只有当父块的所有子分支都已剥离后，父块本身才变成可淘汰叶子。</li>
-      <li><strong>跨注意力组按真实 Token 偏移对齐</strong>：将淘汰位置排序键从 <code>-block_pos</code> 统一改为 <code>-(block_pos + 1) * group_block_size</code>（即真实 <code>token_end</code>），保证 MQA 与 Summary 从同一 token 尾部同步向头部剥离。</li>
-      <li><strong>临界区移出锁外</strong>：把 40k 块扫描、建堆和批量操作移出 <code>owner._lock</code>，单次锁持有时间从 50–80 ms 降至 <strong>&lt; 1 ms</strong>。</li>
+      <li><strong>前缀安全的叶块剥离（Leaf-Peeling）</strong>：为每个受跟踪的块记录父块标识 <code>parent_ident</code> 和存活子块计数 <code>live_children</code>。基于最小堆的淘汰和重复块回收（<code>evict_duplicate_for_room</code>）均只允许淘汰满足 <code>live_children == 0</code> 的叶块。每剥离一个叶块，父块的 <code>live_children</code> 计数减一。所有子分支均已剥离后，父块才成为可淘汰的叶块。</li>
+      <li><strong>按实际 token 结束偏移量对齐各注意力组</strong>：将淘汰位置排序键从 <code>-block_pos</code> 统一改为 <code>-(block_pos + 1) * group_block_size</code>（即实际结束偏移量 <code>token_end</code> 的相反数），使 MQA 与 Summary 按统一的 token 位置从序列尾部向头部剥离叶块。</li>
+      <li><strong>缩短临界区持锁时间</strong>：将 40k 个块的扫描、建堆和批量操作移至 <code>owner._lock</code> 保护的临界区之外，单次持锁时间从 50–80 ms 降至 <strong>&lt; 1 ms</strong>。</li>
     </ul>
 
-    <h3>三、双 Pin 驻留路线：隔离共存、按场景选用</h3>
-    <p>围绕「如何防止远端 RDMA 读取期间本地块被覆写」这一核心问题，系统实现了两套开关完全隔离的驻留架构（通过 <code>on_demand_frontier_pin</code> 切换），共享同一套目录、传输和三层水位组件：</p>
+    <h3>三、两种 Pin 驻留模式的隔离与选用</h3>
+    <p>为防止对端通过 RDMA 读取 HBM 期间本地缓存块被覆盖，系统提供两种驻留模式，通过 <code>on_demand_frontier_pin</code> 切换。两种模式的保护逻辑相互隔离，共用目录、传输和三层水位管理组件。</p>
 
     <table>
       <thead>
         <tr>
           <th style="width:18%">对比维度</th>
-          <th style="width:41%">路线一：常驻保护（<code>on_demand_frontier_pin=False</code>）</th>
-          <th style="width:41%">路线二：按需前沿（<code>on_demand_frontier_pin=True</code>）</th>
+          <th style="width:41%">模式一：常驻保护（<code>on_demand_frontier_pin=False</code>）</th>
+          <th style="width:41%">模式二：按需前沿保护（<code>on_demand_frontier_pin=True</code>）</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><strong>核心机制</strong></td>
-          <td>块发布即持有保护引用，对端跨机读直接安全；通过 <code>8% / 10%</code> 安全并发缓冲水位维持空闲队列。</td>
-          <td>发布期 <strong>0 常驻 Pin</strong>，100% HBM 交给原生 <code>free_block_queue</code>；对端读经 <code>ControlInbox + WAKEUP</code> 瞬时 Pin，读完即释放；前沿窗口提前异步将临淘汰唯一叶子落盘 L2。</td>
+          <td>缓存块发布时即持有保护引用，HBM 对端命中（Peer-L1）后可直接读取受保护的块。通过 <code>8% / 10%</code> 的空闲并发缓冲水位维持空闲队列。</td>
+          <td>发布阶段保持 <strong>0 常驻 Pin</strong>，100% HBM 由原生 <code>free_block_queue</code> 管理。HBM 对端命中后，通过 <code>ControlInbox + WAKEUP</code> 对目标块执行临时 Pin，读取完成后立即释放。在驱逐前沿窗口内，提前将仅存单副本的叶块异步写入共享 L2。</td>
         </tr>
         <tr>
           <td><strong>关键优化</strong></td>
-          <td><strong>Demote 保留本地哈希</strong>：腾挪缓冲块时只解除保护引用并放回队列头，不提前清除 <code>block_hash</code>；业务请求复用时仍可命中（实测 78.5%–100% 空闲缓冲块保持可命中），同时 <code>free_blocks</code> 刷新热点块时间戳避免温热块误删。</td>
-          <td>解决四类实机问题：① <code>free_blocks</code> 刷新共享根 <code>last</code> 防止并发根块时间戳冻结；② PUT 完成后若 <code>live_children &gt; 0</code> 或被业务复用，绝不推向队头（消除前缀根倒挂）；③ 冷叶子归位时跳过未纳入前沿的老 SWA 块防跨组抢跑；④ <code>_before_allocate</code> 扫描邻域安全叶子替换，压低未落盘丢块。</td>
+          <td><strong>Demote 保留本地哈希</strong>：补充空闲并发缓冲时，仅解除块的保护引用并将其放回队头，保留 <code>block_hash</code>，使后续请求仍可命中这些块。实测 78.5%–100% 的空闲缓冲块保持可命中状态。同时，<code>free_blocks</code> 刷新热点块的访问时间戳，降低近期访问块被误淘汰的风险。</td>
+          <td>针对实机验证中发现的四类问题进行优化。① 由 <code>free_blocks</code> 刷新共享根块的 <code>last</code>，避免并发访问期间根块时间戳长期不更新。② PUT 完成后，若 <code>live_children &gt; 0</code> 或该块已被业务请求复用，则不将其移至队头，避免根前缀块提前进入队头。③ 冷叶块重新入队时，跳过未纳入驱逐前沿的较早 SWA 块，避免跨注意力组提前淘汰。④ <code>_before_allocate</code> 在相邻块中查找可安全淘汰的叶块作为替代，减少尚未写入 L2 的块被覆盖的情况。</td>
         </tr>
         <tr>
           <td><strong>优势与代价</strong></td>
-          <td>跨机读零唤醒延迟、实现路径直接，在 Warmup 爬坡期本卡 L1 拉起快；需维护 8%–10% 缓冲水位并仔细避免白板销毁。</td>
-          <td>空闲零常驻 Pin 占用、稳态本卡 L1 容量最大化（100% 原生 APC 视图），实测按需跨机 DMA 带宽达 <strong>26.5–27 GB/s</strong>；但对前沿落盘速度与队列保序更敏感，需配足前沿跑道（<code>pool_blocks // 8</code>）与并发 PUT 上限。</td>
+          <td>对端 HBM 读取无需额外唤醒，读取流程较简单，预热阶段（Warmup）本地 L1 命中率提升较快。需维持 8%–10% 的空闲并发缓冲水位，并避免提前清除缓冲块哈希。</td>
+          <td>空闲块无常驻 Pin 占用，稳态下可充分利用本地 L1 容量（100% 保留原生 APC 视图）。实测按需读取对端 HBM 的 DMA 带宽为 <strong>26.5–27 GB/s</strong>。该模式对驱逐前沿的 L2 写入速率和队列顺序更敏感，需合理配置驱逐前沿窗口大小（<code>pool_blocks // 8</code>）和并发 PUT 上限。</td>
         </tr>
       </tbody>
     </table>
 
     <div class="note">
-      <strong>验证口径说明：</strong>两条路线目前均已通过全套 70+ 项单元测试并验证开关完全隔离；为避免主动 CPU 去重与 HBM 本地保序互相干扰，长稳态验证严格采用两层控制变量——先关闭 <code>cpu_reclaim</code> 单独验收纯 HBM 池化收益，再单变量开启 <code>0.78/0.65</code> 内部根去重评估压低 L2 淘汰的净增益。
+      <strong>验证方法：</strong>两种模式均已通过全部 70+ 项单元测试，并已验证模式开关的隔离性。为避免 L2 冗余副本主动回收（去重 GC）与本地 HBM 队列保序相互干扰，长时间稳态验证分两阶段控制变量。第一阶段关闭 <code>cpu_reclaim</code>，单独评估 HBM 池化收益。第二阶段保持其他条件不变，仅启用阈值为 <code>0.78/0.65</code> 的内部根节点 L2 冗余副本回收，评估其减少 L2 淘汰的净收益。
     </div>
   </article>
 </div>
@@ -212,7 +212,7 @@
         } else if (broken) {
           orphans++;
           cls = "n-orphan";
-          sub = "孤立死块";
+          sub = "孤立块";
         } else {
           reachable++;
           cls = "n-alive";
@@ -229,9 +229,9 @@
     document.getElementById("holeChain").innerHTML = h.html;
     document.getElementById("peelChain").innerHTML = p.html;
     document.getElementById("holeStat").innerHTML =
-      "已淘汰 <strong>" + holeStep + "</strong> 块 ｜ 实际可命中前缀长度：<strong>" + h.reachable + " / 5</strong> ｜ 孤立浪费死块：<strong style='color:var(--red)'>" + h.orphans + "</strong> 块";
+      "已淘汰 <strong>" + holeStep + "</strong> 块 ｜ 可命中连续前缀长度：<strong>" + h.reachable + " / 5</strong> ｜ 孤立块：<strong style='color:var(--red)'>" + h.orphans + "</strong> 块";
     document.getElementById("peelStat").innerHTML =
-      "已淘汰 <strong>" + holeStep + "</strong> 块 ｜ 实际可命中前缀长度：<strong style='color:var(--green)'>" + p.reachable + " / 5</strong> ｜ 孤立浪费死块：<strong style='color:var(--green)'>" + p.orphans + "</strong> 块";
+      "已淘汰 <strong>" + holeStep + "</strong> 块 ｜ 可命中连续前缀长度：<strong style='color:var(--green)'>" + p.reachable + " / 5</strong> ｜ 孤立块：<strong style='color:var(--green)'>" + p.orphans + "</strong> 块";
   }
 
   document.getElementById("btnStepPeel").addEventListener("click", function() {
@@ -246,51 +246,51 @@
   var MODES = {
     resident: {
       btn: "modeResident",
-      title: "路线一：常驻保护 + Demote 保留本地哈希（on_demand_frontier_pin = False）",
-      desc: "保留 8%–10% 安全并发缓冲水位防高并发饿死；腾挪缓冲块时只解除保护引用并放回队头，保留 block_hash，使缓冲垫本身依然可以响应本机 L1 前缀命中。",
+      title: "模式一：常驻保护 + Demote 保留本地哈希（on_demand_frontier_pin = False）",
+      desc: "维持 8%–10% 的空闲并发缓冲水位，降低高并发下空闲块不足的风险。补充缓冲时，仅解除块的保护引用并将其放回队头，保留 block_hash，使空闲缓冲块仍可用于本地 L1 前缀命中。",
       segs: [
         { w: 12, color: "#2563eb", label: "活跃计算 12%" },
-        { w: 78, color: "#059669", label: "常驻保护可命中 L1 (78%)" },
-        { w: 9, color: "#0891b2", label: "Demote 缓冲仍可命中 (9%)" },
+        { w: 78, color: "#059669", label: "常驻保护 L1 可命中（78%）" },
+        { w: 9, color: "#0891b2", label: "Demote 可命中缓冲（9%）" },
         { w: 1, color: "#94a3b8", label: "" }
       ],
       kv: [
-        ["有效可命中 L1 占比", "87%（常驻保护 + Demote 缓存缓冲）"],
-        ["跨机 RDMA 读路径", "目标块已在保护态，无需 WAKEUP 唤醒"],
-        ["临界区持锁耗时", "< 1 ms（扫描与建堆移出 owner._lock）"],
-        ["实测表现", "缓冲块 78.5%–100% 保持可命中，Warmup L1 拉起快"]
+        ["可命中 L1 容量占比", "87%（常驻保护块 + Demote 空闲缓冲块）"],
+        ["HBM 对端命中（Peer-L1）读取路径", "目标块已受保护，RDMA 读取无需 WAKEUP 唤醒"],
+        ["单次持锁时间", "< 1 ms（扫描与建堆在 owner._lock 保护的临界区外执行）"],
+        ["实测结果", "78.5%–100% 的缓冲块保持可命中，预热阶段本地 L1 命中率提升较快"]
       ]
     },
     resident_old: {
       btn: "modeResidentOld",
-      title: "对照组：早期常驻保护（淘汰直接清空 block_hash 变白板）",
-      desc: "早期版本预留 20%–25% 高空闲水位，且释放块时调用 evict_blocks() 直接销毁本地哈希，导致整个缓冲垫变成不可命中的空块，显著拉低本机 L1 命中率。",
+      title: "对照组：早期常驻保护（释放时清除 block_hash）",
+      desc: "早期版本将空闲并发缓冲水位设为 20%–25%，并在释放块时调用 evict_blocks() 清除本地哈希。缓冲区内的块因此全部变为不可命中的空哈希空闲块，导致本地 L1 命中率显著下降。",
       segs: [
         { w: 12, color: "#2563eb", label: "活跃计算 12%" },
-        { w: 66, color: "#059669", label: "常驻保护 L1 (66%)" },
-        { w: 22, color: "#dc2626", label: "白板空块不可命中 (22% 浪费)" }
+        { w: 66, color: "#059669", label: "常驻保护 L1 可命中（66%）" },
+        { w: 22, color: "#dc2626", label: "空哈希空闲块（22% 不可命中）" }
       ],
       kv: [
-        ["有效可命中 L1 占比", "仅 66%（损失 ~21% 有效 HBM 容量）"],
-        ["主要瓶颈", "空块水位过高 + 提前清哈希造成 L1 命中低于基线"],
-        ["并发安全", "缓冲大但利用率差"],
-        ["改进方向", "改为 8%–10% 水位 + Demote 保留 block_hash"]
+        ["可命中 L1 容量占比", "66%（有效 HBM 缓存容量损失 ~21%）"],
+        ["主要瓶颈", "空闲并发缓冲水位过高，且提前清除块哈希，导致 L1 命中率低于基线"],
+        ["并发缓冲利用率", "预留的空闲并发缓冲较大，缓存复用率较低"],
+        ["改进方向", "将空闲并发缓冲水位调整为 8%–10%，通过 Demote 保留 block_hash"]
       ]
     },
     frontier: {
       btn: "modeFrontier",
-      title: "路线二：零常驻 Pin + 按需前沿锁定（on_demand_frontier_pin = True）",
-      desc: "发布期 0 常驻 Pin，全部空闲块留在原生 free_block_queue 供 APC 直接命中；仅在驱逐前沿（pool_blocks // 8 跑道）异步落盘唯一冷叶子，对端读走 WAKEUP 瞬时 Pin，分配前用邻域安全叶子替换防丢块。",
+      title: "模式二：零常驻 Pin + 按需前沿保护（on_demand_frontier_pin = True）",
+      desc: "发布阶段保持 0 常驻 Pin，全部空闲块保留在原生 free_block_queue 中，供 APC 直接匹配。仅在驱逐前沿窗口（pool_blocks // 8）内，将仅存单副本的冷叶块异步写入共享 L2。对端 HBM 读取通过 WAKEUP 触发临时 Pin，分配前在相邻块中选择可安全淘汰的叶块作为替代，降低缓存块丢失风险。",
       segs: [
         { w: 12, color: "#2563eb", label: "活跃计算 12%" },
-        { w: 76, color: "#7c3aed", label: "原生 APC 可命中队列 (76%, 0 常驻 Pin)" },
-        { w: 12, color: "#d97706", label: "前沿落盘跑道仍可命中 (12%)" }
+        { w: 76, color: "#7c3aed", label: "原生 APC 可命中队列（76%，0 常驻 Pin）" },
+        { w: 12, color: "#d97706", label: "驱逐前沿可命中（12%）" }
       ],
       kv: [
-        ["有效可命中 L1 占比", "88%（空闲区 100% 维持原生 APC 视图，pinned_blocks=0）"],
-        ["跨机 RDMA 读路径", "ControlInbox + WAKEUP 瞬时 Pin，实测 26.5–27 GB/s"],
-        ["前缀保序机制", "刷新共享根时间戳 + 仅归位冷叶子 + 跳过老 SWA 块"],
-        ["防丢块机制", "_before_allocate 扫描邻域安全叶子替换，压低 frontier_miss_drop"]
+        ["可命中 L1 容量占比", "88%（空闲区 100% 保留原生 APC 视图，pinned_blocks=0）"],
+        ["HBM 对端命中（Peer-L1）读取路径", "ControlInbox + WAKEUP 触发临时 Pin，实测 RDMA 读取带宽为 26.5–27 GB/s"],
+        ["前缀保序机制", "刷新共享根块时间戳，仅将冷叶块重新入队，跳过未纳入驱逐前沿的较早 SWA 块"],
+        ["缓存块丢失防护", "_before_allocate 扫描相邻块，选择可安全淘汰的叶块作为替代，降低 frontier_miss_drop"]
       ]
     }
   };

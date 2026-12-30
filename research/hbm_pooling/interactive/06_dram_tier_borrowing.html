@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>06 · 本地 Host DRAM 与稀疏分层解耦适配</title>
+<title>06 · Decode 本地 Host DRAM 共享读取与稀疏分层适配</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -70,8 +70,8 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>06 · 本地 Host DRAM 与稀疏分层解耦适配（DecodeTierAdapter）</h1>
-  <p class="sub">分 5 步查看 Decode 本地 135–160 GiB/rank 大页 Host DRAM 如何在双域门控与句柄复用下，不经过 Decode NPU 即可被全集群 Prefill 借用。</p>
+  <h1>06 · Decode 本地 Host DRAM 共享读取与稀疏分层适配（DecodeTierAdapter）</h1>
+  <p class="sub">分 5 步展示全集群 Prefill 如何通过双域独立门控和传输句柄复用，直接读取 Decode 本地大页 Host DRAM（135–160 GiB/rank）中的 KV 块。该路径不占用 Decode NPU 算力和 HBM 带宽。</p>
 
   <div class="bar">
     <div id="stepBtns" style="display:flex;flex-wrap:wrap;gap:6px"></div>
@@ -90,60 +90,60 @@
         <div id="gateBox" style="color:var(--muted)"></div>
       </div>
       <div class="box">
-        <strong>三类适配器自动识别（核心零硬依赖）</strong>
+        <strong>自动选择三类适配器（核心模块无直接实现依赖）</strong>
         <div style="color:var(--muted)">
-          • 无本地 DRAM 分层 → <code>DeviceBlockPoolAdapter</code><br>
-          • 大页本地 DRAM 分层 → <code>DramTierAdapter</code><br>
-          • 稀疏注意力分层 → <code>SparseTierAdapter</code>（含异步写屏障与热缓存租约保护）
+          • 无本地 Host DRAM 分层 → <code>DeviceBlockPoolAdapter</code><br>
+          • 本地大页 Host DRAM 分层 → <code>DramTierAdapter</code><br>
+          • 稀疏注意力分层 → <code>SparseTierAdapter</code>（支持异步写完成屏障与热缓存租约保护）
         </div>
       </div>
     </div>
   </section>
 
   <article class="panel card prose">
-    <h2>原理与工程设计说明</h2>
+    <h2>设计原理与工程实现</h2>
 
-    <h3>一、为什么常规池化不能直接叠加本地 Host DRAM / 稀疏分层</h3>
-    <p>大规模长上下文部署中，Decode 节点每卡常配置 135–160 GiB 本地大页 Host DRAM（用于承接 HBM 溢出或作为稀疏注意力主层）。如果直接把原有基于 GPU HBM 假设的池化代码套上去，会碰上 7 个冲突：</p>
+    <h3>一、常规 KV 池化与本地 Host DRAM 分层、稀疏分层的兼容性问题</h3>
+    <p>在大规模长上下文推理部署中，Decode 节点通常为每张卡配置 135–160 GiB 本地大页 Host DRAM，用于存储从 HBM 溢出的 KV 块，或作为稀疏注意力的主存储层。原有 KV 池化实现以 GPU HBM 为默认存储层，直接用于上述场景时存在以下 7 类兼容性问题。</p>
     <ol>
-      <li><strong>初始化门禁拒收</strong>：原有初始化代码只认常规全注意力/滑动窗口组，遇到 <code>host_resident=True</code> 或稀疏源组直接报错拒绝。</li>
-      <li><strong>内存池归属分裂且 block ID 重合</strong>：Host 组与 GPU 组各自独立从 0 开始编号，且瞬态热镜像、环形草稿缓冲（<code>enable_kv_transfer=False</code>）绝不能参与借出或卸载。</li>
-      <li><strong>内存分配不等于数据落盘</strong>：稀疏分层下，Decode 往 Host 池写数据通过后台异步 DMA 流完成；仅锁住 Host 块只能防覆写，未过写完成屏障直接 RDMA 会读到脏数据。</li>
-      <li><strong>传输引擎重复注册崩溃</strong>：同一块映射内存不能被 NPU/RDMA 传输引擎二次注册，且低比特稀疏层还带有独立的 scale 张量平面。</li>
-      <li><strong>异构格式不匹配</strong>：Prefill 关闭稀疏分层（标准 planar K/V）而 Decode 开启稀疏分层（packed BF16 或分块 FP8 + scale）时，跨机读必须解包转换。</li>
-      <li><strong>本地热缓存租约与溢出语义冲突</strong>：HBM 满后先溢出到本地 135–160 GiB Host DRAM，此时数据仍在本地，绝不应触发共享 L2 网络写；同时不能干扰本地热缓存的 <code>unpin_blocks</code> 停放租约。</li>
-      <li><strong>单域门控误伤</strong>：原有门控把借出和 NPU 并发/ITL 绑死。但 Prefill 跨机 RDMA 读取 Decode 的 Host DRAM 根本不经过 Decode NPU 计算和 HBM 带宽，绑死在 NPU 门控上会白白浪费大容量借出能力。</li>
+      <li><strong>初始化校验不兼容</strong>：原有初始化逻辑仅支持常规全注意力组和滑动窗口注意力组。对于配置了 <code>host_resident=True</code> 的 KV 组或稀疏注意力源组，初始化校验会失败。</li>
+      <li><strong>独立内存池的块 ID 冲突</strong>：Host 组与 GPU 组的块 ID 均从 0 开始独立编号，仅凭块 ID 无法区分所属内存池。瞬态热缓存镜像和环形草稿缓冲（<code>enable_kv_transfer=False</code>）必须排除在 KV 共享与卸载范围之外。</li>
+      <li><strong>内存分配与数据就绪时序不一致</strong>：在稀疏分层中，Decode 通过后台异步 DMA 流将数据写入 Host 内存池。固定 Host 块只能防止数据被覆盖。若未通过写完成屏障就发起 RDMA 读取，可能读到尚未写入完成的数据。</li>
+      <li><strong>传输引擎重复注册风险</strong>：NPU/RDMA 传输引擎不允许重复注册同一映射内存，否则可能导致进程崩溃。低比特稀疏分层还需处理独立的 scale 张量平面。</li>
+      <li><strong>异构 KV 布局不兼容</strong>：当 Prefill 未启用稀疏分层（标准 planar K/V），而 Decode 启用稀疏分层（packed BF16 或分块 FP8 + scale）时，Prefill 跨节点读取 KV 块后需要解包并转换为目标布局。</li>
+      <li><strong>本地热缓存租约与分层溢出策略冲突</strong>：HBM 容量触顶后，KV 块优先溢出至本地 135–160 GiB Host DRAM。此时数据仍由本地分层管理器维护，无需通过网络写入共享 L2。共享读取和卸载操作还需保留本地热缓存的 <code>unpin_blocks</code> 停放租约语义。</li>
+      <li><strong>单域门控对 Host DRAM 共享读取的误限制</strong>：原有门控根据 NPU 并发数和 ITL 统一限制 KV 共享。Prefill 通过 RDMA 跨节点读取 Decode 本地 Host DRAM 时，不占用 Decode NPU 算力和 HBM 带宽。沿用 NPU 门控会在高负载下限制本可正常执行的 Host DRAM 共享读取。</li>
     </ol>
 
-    <h3>二、依赖倒置架构：<code>DecodeTierAdapter</code> 与可插拔 <code>LayoutCodec</code></h3>
-    <p>为避免在 <code>peer_l1</code> 核心里写满条件分支，我们将存储层差异抽成两层协议（核心模块不直接 import 任何特定分层实现）：</p>
+    <h3>二、基于依赖倒置的分层适配架构（<code>DecodeTierAdapter</code> 与可插拔 <code>LayoutCodec</code>）</h3>
+    <p>为减少 <code>peer_l1</code> 核心模块中的分层判断逻辑，系统通过两类协议分别封装存储层管理和 KV 布局转换。核心模块仅依赖抽象协议，无需直接导入特定的分层实现。</p>
     <table>
       <thead>
         <tr>
           <th style="width:24%">抽象协议</th>
-          <th>解决的核心问题</th>
+          <th>主要职责与实现机制</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>DecodeTierAdapter</code><br>（存储层适配器）</td>
-          <td>依据 <code>KVCacheConfig</code> 通用属性（<code>enable_kv_transfer</code> / <code>host_resident</code> / <code>is_circular</code>）自动分类各 KV 组；用 <code>(id(owning_pool), block_id)</code> 做槽位键防止 GPU 与 Host 同号串台；提供异步写完成屏障 <code>filter_durable_blocks</code>；复用既有传输引擎注册句柄，杜绝二次注册。</td>
+          <td>根据 <code>KVCacheConfig</code> 的通用属性（<code>enable_kv_transfer</code> / <code>host_resident</code> / <code>is_circular</code>）自动对 KV 组分类。使用 <code>(id(owning_pool), block_id)</code> 作为槽位键，避免 GPU 与 Host 内存池中相同块 ID 引发槽位冲突。通过 <code>filter_durable_blocks</code> 实施异步写完成屏障，并复用传输引擎已有的注册句柄，避免重复注册。</td>
         </tr>
         <tr>
           <td><code>LayoutCodec</code><br>（布局编解码器）</td>
-          <td>统一抽象同构拷贝、Decode 原生分片重排以及稀疏 BF16/FP8 解包。元数据里携带编解码器标识后，Prefill 在双缓冲暂存槽自动匹配对应融合 Triton 解包核，调度和传输层无需关心具体模型排布。</td>
+          <td>统一封装同构布局复制、Decode 原生分片重排和稀疏 BF16/FP8 解包操作。Prefill 根据元数据中的编解码器标识，在双缓冲暂存槽中选择对应的 Triton 融合解包核。调度层和传输层无需感知具体模型的 KV 布局。</td>
         </tr>
       </tbody>
     </table>
 
-    <h3>三、双域门控与三级存储溢出策略</h3>
+    <h3>三、双域独立门控与三级存储溢出策略</h3>
     <ul>
-      <li><strong><code>device_gate</code> vs <code>host_gate</code></strong>：GPU HBM 组继续受严格的并发数、等待队列与 ITL EWMA 门控保护；Host DRAM 组改走独立的 <code>host_gate</code>，只受 Host 池空闲水位（如低于 5%）和出向字节预算约束。即使 Decode NPU 满载、<code>device_gate</code> 关闭，<code>host_gate</code> 仍保持开放，Prefill 直接经 RDMA 读取本地 DRAM，不占 Decode NPU 算力与 HBM。</li>
-      <li><strong>三层溢出顺序（HBM → 本地 Host DRAM → 共享 L2）</strong>：HBM 溢出到 Host DRAM 由本地分层管理器完成，0 次共享 L2 网络写；只有当 135–160 GiB Host DRAM 自身也接近满盘时，才扫描 Host 池淘汰前沿，经四重过滤（05 篇）零拷贝从 CPU 内存异步下沉到 Mooncake <code>dl2:</code>。</li>
+      <li><strong><code>device_gate</code> 与 <code>host_gate</code> 独立决策</strong>：设备 HBM 组通过并发数、等待队列和 ITL EWMA 控制 Decode KV 借出。Host DRAM 组使用独立的 <code>host_gate</code>，仅受 Host 内存池空闲水位（如低于 5%）和出向字节预算约束。即使 Decode NPU 满载且 <code>device_gate</code> 已关闭，只要 Host 侧满足放行条件，<code>host_gate</code> 仍可保持开放。Prefill 通过 RDMA 直接读取 Decode 本地 Host DRAM，不占用 Decode NPU 算力和 HBM 带宽。</li>
+      <li><strong>三级溢出顺序（HBM → 本地 Host DRAM → 共享 L2）</strong>：本地分层管理器负责将溢出的 KV 块从 HBM 迁移至 Host DRAM，共享 L2 网络写入次数为 0。仅当 135–160 GiB Host DRAM 也接近满水位时，系统才扫描 Host 内存池的驱逐前沿。通过四重过滤（见第 05 篇）的 KV 块以零拷贝方式从 CPU 内存异步下沉至 Mooncake 共享 L2 的 <code>dl2:</code> 命名空间。</li>
     </ul>
 
     <div class="note">
-      <strong>实测边界说明：</strong>64 卡真权重全栈部署已完整验证 <code>DramTierAdapter</code>（每卡挂载 135 GiB Host DRAM）：每 DP 稳定暴露 41k–44k 个就绪块，<code>owner_rejections_domain = 0</code>，重复注册次数为 0，Prefill 跨机 Peer-L1 命中达 8.69M tokens，Decode ITL P50 保持 11.54 ms（较基线 -0.9%）。稀疏注意力专属适配器与 BF16/FP8 编解码器已完成写屏障、热缓存保护与比特级单元测试，等待对应稀疏权重部署后可直接复用同套门禁验收。
+      <strong>实测范围与验证进度：</strong>使用真实模型权重的 64 卡全栈部署已完成 <code>DramTierAdapter</code> 验证（每卡配置 135 GiB Host DRAM）。每个 DP 稳定提供 41k–44k 个可共享读取的就绪块，<code>owner_rejections_domain = 0</code>，重复注册次数为 0。Prefill 跨节点 Peer-L1 命中量为 8.69M tokens，Decode ITL P50 为 11.54 ms（较基线 -0.9%）。稀疏注意力专用适配器与 BF16/FP8 编解码器已完成写完成屏障、热缓存保护和比特级一致性单元测试。部署对应的稀疏模型权重后，仍需按相同标准完成全栈验收。
     </div>
   </article>
 </div>
@@ -159,42 +159,42 @@
   var STEPS = [
     {
       btn: "0. 总体视图",
-      title: "物理本地归属 + 逻辑池化共享（零拷贝、0 重复注册）",
-      desc: "Decode 本地 135 GiB Host DRAM（THP）物理上归本地分层管理器管辖；Peer-L1 通过 DecodeTierAdapter 复用已有 TransferEngine 注册句柄，向全集群 Prefill 提供只读借出。",
-      devGate: "CLOSED (模拟 Decode 满载)", hostGate: "OPEN (脱离 NPU 负载持续放行)",
-      arrow: "", aLabel: "64 卡全栈实测：每 DP 稳定维护 41k–44k 可借块，0 重复注册"
+      title: "本地管理与逻辑池化共享（零拷贝、重复注册次数为 0）",
+      desc: "Decode 本地的 135 GiB Host DRAM（THP）由本地分层管理器管理。Peer-L1 通过 DecodeTierAdapter 复用已有的 TransferEngine 注册句柄，为全集群 Prefill 提供对本地 Host DRAM 中 KV 块的只读共享访问。",
+      devGate: "CLOSED (模拟 Decode 满载)", hostGate: "OPEN (独立于 NPU 负载)",
+      arrow: "", aLabel: "64 卡全栈实测：每 DP 提供 41k–44k 个就绪块，重复注册次数为 0"
     },
     {
-      btn: "1. 本地溢出 (0 PUT)",
-      title: "阶段 1：Decode HBM 溢出至本地 135 GiB Host DRAM，不写共享 L2",
-      desc: "Turn-1 生成完成后，KV 块溢入本地 Host DRAM（或原生驻留 Host 主层）。适配器绝不拦截 HBM->Host 溢出，不产生共享 L2 网络写；通过后台 DMA 写完成屏障确保数据落盘后才标记就绪。",
-      devGate: "ACTIVE (正常推理)", hostGate: "OPEN (接收本地溢入块)",
+      btn: "1. 本地分层溢出 (0 PUT)",
+      title: "阶段 1：Decode HBM 中的 KV 块溢出至本地 135 GiB Host DRAM，无需写入共享 L2",
+      desc: "Turn-1 生成完成后，KV 块从 HBM 溢出至本地 Host DRAM，或直接驻留在 Host 主存储层。适配器不干预本地 HBM 到 Host DRAM 的迁移，该过程不产生共享 L2 网络写入。仅在后台异步 DMA 写入完成并通过写完成屏障后，适配器才将 KV 块标记为就绪。",
+      devGate: "ACTIVE (正常推理)", hostGate: "OPEN (允许共享已就绪的溢出块)",
       arrow: "M 200 132 L 200 178", aColor: "#7c3aed",
-      aLabel: "HBM → 本地 135 GiB Host DRAM（0 次共享 L2 写入，过写完成屏障才暴露）"
+      aLabel: "HBM → 本地 135 GiB Host DRAM（0 次共享 L2 写入，通过写完成屏障后才可共享）"
     },
     {
-      btn: "2. 防串台目录登记",
-      title: "阶段 2：无锁登记 (domain='host', group_id, block_id)",
-      desc: "GPU HBM 与 Host DRAM 均从 0 编址。适配器用 (id(owning_pool), block_id) 与 domain 标识隔离槽位，杜绝同号 block_id 串台，并自动跳过 enable_kv_transfer=False 的瞬态热镜像与环形缓冲组。",
-      devGate: "CLOSED (高并发保护 NPU)", hostGate: "OPEN (独立上报目录)",
+      btn: "2. 分域目录登记",
+      title: "阶段 2：按存储域无锁登记 (domain='host', group_id, block_id)",
+      desc: "GPU HBM 与 Host DRAM 内存池的块 ID 均从 0 开始独立编号。适配器使用 (id(owning_pool), block_id) 和 domain 标识区分槽位，避免相同 block_id 引发冲突，并自动跳过配置为 enable_kv_transfer=False 的瞬态热缓存镜像组和环形缓冲组。",
+      devGate: "CLOSED (高并发下限制 KV 借出)", hostGate: "OPEN (独立上报 Host 目录)",
       arrow: "M 365 220 L 455 128", aColor: "#2563eb",
-      aLabel: "上报目录：(domain=host, block_id=42) → Prefill PlacementTable"
+      aLabel: "目录登记：(domain=host, block_id=42) → Prefill PlacementTable"
     },
     {
       btn: "3. host_gate 独立放行",
-      title: "阶段 3：Decode NPU 满载闭门，host_gate 依然放行 Host 块借出",
-      desc: "此时 Decode NPU 处于高并发，device_gate 已关闭以保 ITL；但目标块位于 Host DRAM，host_gate 保持 OPEN，通过 WAKEUP 瞬时 Pin Host 块（且不破坏本地热缓存租约），不占用 Decode NPU。",
-      devGate: "CLOSED (零 NPU 干扰)", hostGate: "OPEN (按需 Pin Host 块)",
+      title: "阶段 3：Decode NPU 满载时，host_gate 独立放行 Host DRAM 共享读取",
+      desc: "Decode NPU 处于高并发状态，device_gate 已关闭以控制 ITL。目标 KV 块位于 Host DRAM，且满足 Host 侧放行条件，因此 host_gate 保持 OPEN。系统通过 WAKEUP 短时固定（Pin）Host 块，同时保留本地热缓存租约。该读取路径不占用 Decode NPU 算力。",
+      devGate: "CLOSED (暂停 Decode KV 借出)", hostGate: "OPEN (按需固定 Host 块)",
       arrow: "M 645 128 L 540 128", aColor: "#d97706",
-      aLabel: "Prefill O(1) 命中 → host_gate 放行 + 瞬时 Pin Host 块"
+      aLabel: "Prefill O(1) 目录命中 → host_gate 放行 → 短时固定 Host 块"
     },
     {
-      btn: "4. 零拷贝 RDMA + 解包",
-      title: "阶段 4：复用注册句柄直读 Host DRAM，Prefill 侧融合 Triton 解包",
-      desc: "Prefill 复用已注册 RDMA 句柄直拉 Decode Host DRAM 原生块，在 _StageSlot 内经对应 LayoutCodec 融合 Triton 解包写入目标 HBM 后立即 release。64 卡实测 ITL P50 -0.9%，Peer-L1 命中 8.69M tokens。",
-      devGate: "CLOSED (ITL P50 11.54ms)", hostGate: "OPEN → 拉完即刻 release Pin",
+      btn: "4. RDMA 零拷贝读取与解包",
+      title: "阶段 4：复用注册句柄读取 Host DRAM，Prefill 侧执行 Triton 融合解包",
+      desc: "Prefill 复用已注册的 RDMA 句柄，直接读取 Decode 本地 Host DRAM 中的原生 KV 块。系统在 _StageSlot 内通过对应的 LayoutCodec 调用 Triton 融合解包核，将数据写入目标 HBM 后立即执行 release，解除对源块的固定。64 卡实测 ITL P50 较基线 -0.9%，Peer-L1 命中量为 8.69M tokens。",
+      devGate: "CLOSED (ITL P50 11.54 ms)", hostGate: "OPEN → 读取完成后立即解除固定（release Pin）",
       arrow: "M 365 235 L 645 235", aColor: "#059669",
-      aLabel: "RDMA 零拷贝直拉 Host DRAM（0 重复注册）→ Prefill 融合 Triton 解包"
+      aLabel: "RDMA 零拷贝读取 Host DRAM（重复注册次数为 0）→ Prefill 执行 Triton 融合解包"
     }
   ];
 
@@ -227,35 +227,35 @@
       '</defs>' +
 
       '<rect x="24" y="24" width="340" height="270" rx="12" fill="rgba(124,58,237,0.06)" stroke="#7c3aed" stroke-width="1.8"/>' +
-      '<text x="40" y="48" fill="currentColor" font-size="14" font-weight="700">Decode 节点（物理本地持有 · 双域门控）</text>' +
+      '<text x="40" y="48" fill="currentColor" font-size="14" font-weight="700">Decode 节点（本地管理 · 双域门控）</text>' +
 
       '<rect x="42" y="64" width="304" height="68" rx="10" fill="rgba(220,38,38,0.10)" stroke="#dc2626" stroke-width="1.8"/>' +
-      '<text x="56" y="88" fill="currentColor" font-size="13" font-weight="700">NPU HBM（热 KV）· device_gate</text>' +
-      '<text x="56" y="108" fill="#dc2626" font-size="11.5" font-weight="700">高并发推理时关闭借出，保护 Decode ITL</text>' +
+      '<text x="56" y="88" fill="currentColor" font-size="13" font-weight="700">NPU HBM（热点 KV）· device_gate</text>' +
+      '<text x="56" y="108" fill="#dc2626" font-size="11.5" font-weight="700">高并发时暂停 KV 借出，控制 Decode ITL</text>' +
 
       '<rect x="42" y="178" width="304" height="100" rx="10" fill="rgba(124,58,237,0.14)" stroke="#7c3aed" stroke-width="2.2"/>' +
       '<text x="56" y="202" fill="currentColor" font-size="13" font-weight="700">本地 Host DRAM（135–160 GiB/rank）· host_gate</text>' +
-      '<text x="56" y="222" fill="#059669" font-size="11.5" font-weight="700">• 脱离 NPU 负载持续 OPEN（~41k–44k ready 块/DP）</text>' +
-      '<text x="56" y="240" fill="#64748b" font-size="11">• 复用 TransferEngine 句柄（0 重复注册）</text>' +
-      '<text x="56" y="258" fill="#64748b" font-size="11">• 仅当 DRAM 也满才走四重过滤下沉共享 L2</text>' +
+      '<text x="56" y="222" fill="#059669" font-size="11.5" font-weight="700">• 独立于 NPU 负载（~41k–44k 就绪块/DP）</text>' +
+      '<text x="56" y="240" fill="#64748b" font-size="11">• 复用 TransferEngine 句柄（重复注册 0 次）</text>' +
+      '<text x="56" y="258" fill="#64748b" font-size="11">• 接近满水位时经四重过滤下沉至共享 L2</text>' +
 
       '<rect x="435" y="72" width="145" height="92" rx="10" fill="rgba(37,99,235,0.10)" stroke="#2563eb" stroke-width="1.8"/>' +
       '<text x="448" y="96" fill="currentColor" font-size="12.5" font-weight="700">PlacementTable</text>' +
       '<text x="448" y="116" fill="#2563eb" font-size="11">(domain, gid, bid)</text>' +
-      '<text x="448" y="136" fill="#64748b" font-size="11">GPU 与 Host 同号</text>' +
-      '<text x="448" y="152" fill="#64748b" font-size="11">槽位完全隔离</text>' +
+      '<text x="448" y="136" fill="#64748b" font-size="11">设备与 Host 块同号</text>' +
+      '<text x="448" y="152" fill="#64748b" font-size="11">按域隔离槽位</text>' +
 
       '<rect x="645" y="24" width="250" height="270" rx="12" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="1.8"/>' +
       '<text x="662" y="48" fill="currentColor" font-size="14" font-weight="700">Prefill 节点（DP4 / PCP8）</text>' +
       '<rect x="662" y="72" width="216" height="72" rx="10" fill="rgba(37,99,235,0.10)" stroke="#2563eb"/>' +
       '<text x="676" y="98" fill="currentColor" font-size="12.5" font-weight="700">HybridLookup 调度层</text>' +
-      '<text x="676" y="118" fill="#64748b" font-size="11">O(1) 命中 Decode Host 块</text>' +
-      '<text x="676" y="134" fill="#059669" font-size="11" font-weight="700">Peer-L1 命中 8.69M tok</text>' +
+      '<text x="676" y="118" fill="#64748b" font-size="11">O(1) 定位 Decode Host 块</text>' +
+      '<text x="676" y="134" fill="#059669" font-size="11" font-weight="700">Peer-L1 命中量 8.69M tok</text>' +
 
       '<rect x="662" y="182" width="216" height="94" rx="10" fill="rgba(5,150,105,0.14)" stroke="#059669" stroke-width="2"/>' +
       '<text x="676" y="206" fill="currentColor" font-size="12.5" font-weight="700">_StageSlot → Prefill HBM</text>' +
-      '<text x="676" y="226" fill="#059669" font-size="11.5" font-weight="700">可插拔 LayoutCodec 解包</text>' +
-      '<text x="676" y="244" fill="#64748b" font-size="11">混合注意力 / 稀疏 BF16 &amp; FP8</text>' +
+      '<text x="676" y="226" fill="#059669" font-size="11.5" font-weight="700">LayoutCodec 布局解包</text>' +
+      '<text x="676" y="244" fill="#64748b" font-size="11">混合注意力 / 稀疏 BF16、FP8</text>' +
       '<text x="676" y="262" fill="#2563eb" font-size="11">0 owner_rejections_domain</text>' +
 
       arrowSvg +
@@ -264,7 +264,7 @@
     document.getElementById("curTitle").textContent = s.title;
     document.getElementById("curDesc").textContent = s.desc;
     document.getElementById("gateBox").innerHTML =
-      '<div>GPU HBM <code>device_gate</code>：<span class="pill" style="background:var(--red-soft);color:var(--red)">' + s.devGate + '</span></div>' +
+      '<div>设备 HBM <code>device_gate</code>：<span class="pill" style="background:var(--red-soft);color:var(--red)">' + s.devGate + '</span></div>' +
       '<div style="margin-top:6px">Host DRAM <code>host_gate</code>：<span class="pill" style="background:var(--green-soft);color:var(--green)">' + s.hostGate + '</span></div>';
   }
 

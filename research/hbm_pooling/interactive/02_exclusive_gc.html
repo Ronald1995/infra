@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>02 · Exclusive HBM-L2 池化与三层水位主动去重</title>
+<title>02 · HBM-L2 互斥式池化（Exclusive）与三级水位控制</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -78,57 +78,57 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>02 · Exclusive HBM-L2 池化、原生三段式队列与三层水位主动去重</h1>
-  <p class="sub">拖动共享 L2 内存水位滑块并点击模拟淘汰，观察三段式队列顺序、Lazy Last-Copy 写回与 0.78/0.65 → 0.84 → 0.88 三层水位的协同过程。</p>
+  <h1>02 · HBM-L2 互斥式池化（Exclusive）、三段式空闲块队列与三级水位控制</h1>
+  <p class="sub">拖动滑块调整共享 L2 内存水位，观察 0.78/0.65 → 0.84 → 0.88 三级水位对应的回收与反压策略。点击模拟淘汰，查看三段式队列的淘汰顺序及最后副本按需写回（Lazy Last-Copy）的触发条件。</p>
 
   <section class="panel">
     <div class="slider-row">
-      <strong>Mooncake DRAM 占用水位：</strong>
+      <strong>Mooncake 共享 L2（CPU DRAM）占用率：</strong>
       <input type="range" id="wmSlider" min="20" max="96" value="79">
       <span id="wmText" style="font-weight:800;font-size:18px;min-width:56px;color:var(--accent)">79%</span>
-      <button class="btn" id="btnNormal" type="button">稳态 (55%)</button>
-      <button class="btn" id="btnTier1" type="button">第 1 层去重 (80%)</button>
-      <button class="btn" id="btnTier2" type="button">第 2 层反压 (85%)</button>
-      <button class="btn" id="btnTier3" type="button">第 3 层红线 (90%)</button>
+      <button class="btn" id="btnNormal" type="button">稳态（55%）</button>
+      <button class="btn" id="btnTier1" type="button">第 1 级冗余副本回收（80%）</button>
+      <button class="btn" id="btnTier2" type="button">第 2 级写入反压（85%）</button>
+      <button class="btn" id="btnTier3" type="button">第 3 级 LRU 淘汰（90%）</button>
     </div>
 
     <div class="gauge-wrap">
       <div class="gauge-fill" id="gaugeFill">79%</div>
-      <div class="mark" style="left:65%" title="65% 去重解除"></div>
-      <div class="mark" style="left:78%" title="78% 第 1 层去重触发"></div>
-      <div class="mark" style="left:84%" title="84% 第 2 层 Decode 停写"></div>
-      <div class="mark" style="left:88%" title="88% 第 3 层 L2 兜底淘汰"></div>
+      <div class="mark" style="left:65%" title="65% 解除冗余副本回收"></div>
+      <div class="mark" style="left:78%" title="78% 第 1 级触发 L2 冗余副本回收"></div>
+      <div class="mark" style="left:84%" title="84% 第 2 级暂停 Decode 新增写入"></div>
+      <div class="mark" style="left:88%" title="88% 第 3 级触发 L2 被动 LRU 淘汰"></div>
     </div>
     <div class="mark-lbls">
       <span>0%</span>
-      <span>65% (解除去重)</span>
-      <span>78% (Tier-1 无损去重)</span>
-      <span>84% (Tier-2 Decode 停写)</span>
-      <span>88% (Tier-3 L2 红线)</span>
+      <span>65%（解除回收）</span>
+      <span>78%（第 1 级副本回收）</span>
+      <span>84%（第 2 级 Decode 停写）</span>
+      <span>88%（第 3 级 LRU 淘汰）</span>
       <span>100%</span>
     </div>
 
     <div class="grid3">
       <div class="tier-card" id="t1Card">
-        <h3>第 1 层：0.78 触发 / 0.65 解除</h3>
-        <p>P/D 联合无损去重：优先清理集群 HBM 已有存活副本的内部前缀根冗余块（避开临淘汰叶子防反复重写），以及 Decode 侧已过期或已有全副本的 <code>dl2:</code> 块。</p>
+        <h3>第 1 级：冗余副本回收（0.78 触发 / 0.65 解除）</h3>
+        <p>Prefill 与 Decode 联合回收 L2 冗余副本。Prefill 优先回收集群 HBM 中仍有有效副本的前缀树内部节点块，避开接近驱逐前沿的叶子块，减少重复写回。Decode 回收已过期或已有完整副本的 <code>dl2:</code> 块。</p>
       </div>
       <div class="tier-card" id="t2Card">
-        <h3>第 2 层：0.84 触发反压</h3>
-        <p>Decode 侧 <code>DecodeEvictionOffloader</code> 立即暂停新增 <code>dl2:</code> PUT，把剩余带宽与空间留给 Prefill Exclusive 的最后一副本落盘通道。</p>
+        <h3>第 2 级：0.84 触发写入反压</h3>
+        <p>Decode 侧的 <code>DecodeEvictionOffloader</code> 立即暂停新增 <code>dl2:</code> PUT 请求，为 Prefill 在 Exclusive 模式下的最后副本写回预留带宽和 L2 容量。</p>
       </div>
       <div class="tier-card" id="t3Card">
-        <h3>第 3 层：0.88 (64卡) / 0.90 (32卡)</h3>
-        <p>Mooncake Master 兜底 LRU 淘汰红线。由于前两层已提前消峰并回落至 0.65，稳态下可将盲目淘汰次数压至接近或等于 0。</p>
+        <h3>第 3 级：0.88（64 卡）/ 0.90（32 卡）</h3>
+        <p>达到该阈值时，Mooncake Master 触发被动 LRU 淘汰。前两级通过回收冗余副本和限制新增写入，降低 L2 容量压力。水位回落至 0.65 后解除回收，稳态下被动 LRU 淘汰次数可接近或等于 0。</p>
       </div>
     </div>
   </section>
 
   <section class="panel">
     <div class="slider-row" style="justify-content:space-between">
-      <div><strong>原生 <code>vllm/v1/core/block_pool.py</code> 三段式空闲淘汰队列（队头先淘汰 → 队尾最晚淘汰）</strong></div>
+      <div><strong><code>vllm/v1/core/block_pool.py</code> 原生三段式空闲块淘汰队列（按队头 → 队尾顺序淘汰）</strong></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="btnEvict" type="button">模拟分配压力：淘汰队头 1 块</button>
+        <button class="btn" id="btnEvict" type="button">模拟分配压力：淘汰队头的 1 个块</button>
         <button class="btn" id="btnResetQ" type="button">重置队列</button>
       </div>
     </div>
@@ -137,28 +137,28 @@
   </section>
 
   <article class="panel prose">
-    <h2>原理与工程设计说明</h2>
+    <h2>设计原理与工程实现</h2>
 
-    <h3>一、为什么 Inclusive 缓存会在高并发下造成内存和延迟双输</h3>
-    <p>默认外部 KV 池采用 Inclusive 模式：Prefill 每算完一批块，不管本机 HBM 够不够用，都会把 KV 同步或异步写一份到共享 CPU DRAM（Mooncake）。当集群有多台 Prefill 时，热前缀会在多个节点 HBM 和 CPU 池里并存多份，造成三个后果：CPU DRAM 配额消耗翻倍；高并发写流量挤占网络与 CPU 带宽；一旦 CPU 池触顶触发底层 LRU 盲删，后续轮次不得不整段重算。</p>
+    <h3>一、包含式缓存（Inclusive）在高并发下的内存与延迟开销</h3>
+    <p>默认的外部 KV 缓存池采用 Inclusive 模式。Prefill 每完成一批 KV 块的计算，无论本地 HBM 剩余容量是否充足，都会同步或异步向 Mooncake 共享 L2（CPU DRAM）写入一份副本。在多节点 Prefill 集群中，热门前缀可能同时驻留在多个节点的 HBM 和共享 L2 中，导致 CPU DRAM 配额消耗翻倍。高并发写入还会占用网络带宽和 CPU 内存带宽。共享 L2 容量触顶后，底层 LRU 淘汰策略无法感知集群 HBM 中的副本分布。若淘汰了唯一副本，后续请求可能需要重新计算整段前缀，增加推理延迟。</p>
 
-    <h3>二、Exclusive 池化与 Lazy Last-Copy 写回</h3>
-    <p>Exclusive 模式将多机 HBM 视为共享 L1，共享 CPU DRAM 退居 L2，遵循三条规则：</p>
+    <h3>二、互斥式池化（Exclusive）与最后副本按需写回（Lazy Last-Copy）</h3>
+    <p>Exclusive 模式将集群各节点的 HBM 组织为共享 L1，将 Mooncake 共享 CPU DRAM 作为 L2。KV 块的写入与淘汰遵循以下三条规则。</p>
     <ol>
-      <li><strong>计算完成不主动写 L2</strong>：新块生成后只登记在本地 HBM 与集群目录，不触发 Mooncake PUT。其他 Prefill 需要时，经由 Peer-L1 通过 HCCS/RDMA 直接读取。</li>
-      <li><strong>三段式空闲淘汰队列</strong>：在 <code>vllm/v1/core/block_pool.py</code> 原生加入 <code>eviction_order_policy</code>（<code>classify</code> / <code>on_reuse</code> / <code>reset</code>）与 <code>deprioritize_blocks</code>，把可淘汰的空闲块严格排成三段：<strong>未哈希空块 → 已有对端副本或已落盘 L2 的重复块 → 集群仅存一份的独有块</strong>。未开启策略时走原快路径，零额外开销，也消除了运行时 monkey-patch 的维护风险。</li>
-      <li><strong>仅最后一份副本被迫淘汰时懒写（Lazy Last-Copy）</strong>：淘汰到重复块时，目录确认其他节点仍有副本或 L2 已有备份，直接释放不写回；只有当集群里唯一一份 HBM 副本因真实分配缺口被迫腾挪时，才异步刷盘到 Mooncake L2。</li>
+      <li><strong>计算完成后不主动写入 L2</strong>。新生成的 KV 块仅保存在本地 HBM 中，并在集群目录中登记，不触发 Mooncake PUT。其他 Prefill 节点发生 HBM 对端命中（Peer-L1）时，通过 HCCS/RDMA 直接读取对端 HBM 中的 KV 块。</li>
+      <li><strong>三段式空闲块淘汰队列</strong>。在 <code>vllm/v1/core/block_pool.py</code> 中原生实现 <code>eviction_order_policy</code>（<code>classify</code> / <code>on_reuse</code> / <code>reset</code>）和 <code>deprioritize_blocks</code>，将可淘汰的空闲块按以下顺序排列：<strong>未索引空块 → 已有对端 HBM 副本或 L2 副本的冗余块 → 集群中仅存一份副本的唯一副本块</strong>。未启用该策略时沿用原有快速路径，不引入额外开销。原生实现也避免了运行时动态补丁（monkey-patch）带来的维护风险。</li>
+      <li><strong>最后副本按需写回（Lazy Last-Copy）</strong>。淘汰冗余块时，若集群目录确认其他节点的 HBM 或共享 L2 中仍有有效副本，则直接释放本地块，无需写回。仅当空闲块不足以满足分配请求，必须淘汰集群中最后一份 HBM 副本且 L2 中没有副本时，才将该块异步写入 Mooncake 共享 L2。</li>
     </ol>
 
-    <h3>三、三层水位阶梯与实机踩出的两个关键修正</h3>
-    <p>如果等到 Mooncake Master 到达 0.88–0.90 才触发底层 LRU，Master 并不知道哪些块在集群 HBM 里仍然存活，只能按时间盲删，往往误删刚落盘的唯一块。因此我们设置了 <code>0.78/0.65 → 0.84 → 0.88</code> 的三层缓冲阶梯，并在压测中修正了两个容易被忽略的实现问题：</p>
+    <h3>三、三级水位控制与集群压测中的两项实现修正</h3>
+    <p>若仅在共享 L2 水位达到 0.88–0.90 时由 Mooncake Master 触发底层 LRU 淘汰，由于 Master 无法感知集群 HBM 中的有效副本分布，只能依据最近访问时间选择淘汰对象，可能误淘汰刚写入 L2 的唯一副本。为降低这一风险，系统采用 <code>0.78/0.65 → 0.84 → 0.88</code> 三级水位控制机制，依次触发 L2 冗余副本主动回收（去重 GC）、Decode 写入反压和被动 LRU 淘汰。集群压测期间还对以下两项实现进行了修正。</p>
     <ul>
-      <li><strong>修正 1：高水位去重只删内部前缀根块，避免叶子 <code>reput</code> 风暴</strong>。如果 0.78 去重把临近 HBM 淘汰前沿的叶子块从 L2 删掉，几秒后它被 HBM 挤出又得立刻重新 PUT 回 L2，形成反复删写的抖动。实测改为仅清理 <code>live_children &gt; 0</code>（仍在 HBM 活跃前缀树内部、短期不会被剥离）的冗余前缀根块，并避开最老一半的队列区间，才真正稳住了写流量。</li>
-      <li><strong>修正 2：<code>batch_remove(force=True)</code> 绕开 30 秒租约冲突与正确配置监控端口</strong>。Mooncake 写入后的默认租约期会拦截普通删除，导致主动去重删不掉；在 <code>store.py</code> 开启 <code>force=True</code> 跳过前置检查并解包底层批量删除后才正常释放空间。另外在 64 卡集群中，必须显式透传正确的 <code>master_metrics_url</code>（如 <code>:19103/metrics</code>），否则水位监控回退到默认端口采样失明，三层水位不会触发。</li>
+      <li><strong>修正 1：高水位下仅回收前缀树内部节点的冗余副本，减少叶子块重复写入（<code>reput</code>）</strong>。若在水位达到 0.78 时回收接近 HBM 驱逐前沿的叶子块在 L2 中的副本，几秒后该块可能从 HBM 中被淘汰，随即需要再次执行 PUT 写入 L2。反复回收和写入会引起写流量抖动。压测后，Prefill 侧改为仅回收满足 <code>live_children &gt; 0</code> 的内部节点块在 L2 中的冗余副本。这些块在 HBM 前缀树中仍有活跃子节点，短期内被淘汰的可能性较低。回收时还会避开淘汰队列中最旧的一半区间。实测表明，调整后写流量趋于稳定。</li>
+      <li><strong>修正 2：通过 <code>batch_remove(force=True)</code> 处理 30 秒租约冲突，并校正监控端口配置</strong>。Mooncake 写入后的默认租约期为 30 秒，租约期内的普通删除请求会被拦截，导致 L2 冗余副本无法及时回收。在 <code>store.py</code> 中启用 <code>force=True</code>，跳过前置检查并解包底层批量删除操作后，系统可正常释放空间。此外，64 卡集群必须显式透传正确的 <code>master_metrics_url</code>（如 <code>:19103/metrics</code>）。否则，水位监控会回退到默认端口，无法获取有效水位数据，导致三级水位控制机制无法触发。</li>
     </ul>
 
     <div class="note">
-      <strong>与 08 篇的衔接：</strong>Exclusive 机制解决了「要不要写 L2」的问题，但在满 HBM 长稳态下，还必须配合「不能先删父前缀根块（叶子剥离）」以及「淘汰缓冲块保留本地哈希」才能不损失本机 L1 命中率，这部分细节展开在 <a href="08_prefix_safe_eviction_and_pin_modes.html">08 · 前缀安全淘汰与双 Pin 驻留路线</a>。
+      <strong>与第 08 篇的关联：</strong>Exclusive 机制决定何时将 KV 块写入共享 L2。在满 HBM 长期稳态下，为维持本地 L1 命中率，还需优先淘汰叶子块，避免误淘汰父前缀块导致前缀断链（Prefix Hole-Punching），并为淘汰缓冲块保留本地哈希索引。具体实现见 <a href="08_prefix_safe_eviction_and_pin_modes.html">08 · 前缀安全淘汰与两种 Pin 驻留策略</a>。
     </div>
   </article>
 </div>
@@ -181,12 +181,12 @@
   var evictLog = document.getElementById("evictLog");
 
   var INIT_QUEUE = [
-    { id: "B0", cls: "empty", label: "B0 未哈希空块", note: "直接复用，0 写回、0 延迟。" },
-    { id: "B1", cls: "empty", label: "B1 未哈希空块", note: "直接复用，0 写回、0 延迟。" },
-    { id: "B2", cls: "dup", label: "B2 重复块 (P1有副本)", note: "目录确认其他 Prefill 仍有 HBM 副本，直接释放，0 次 Mooncake PUT。" },
-    { id: "B3", cls: "dup", label: "B3 重复块 (L2已有备份)", note: "L2 已有副本，优先释放，不产生重复写回。" },
-    { id: "B4", cls: "uniq", label: "B4 独有叶子 (唯一副本)", note: "集群最后一份副本，触发 Exclusive Lazy Last-Copy 写回 Mooncake L2。" },
-    { id: "B5", cls: "uniq", label: "B5 独有叶子 (唯一副本)", note: "仅在真实分配缺口出现时按叶子顺序懒写刷盘。" }
+    { id: "B0", cls: "empty", label: "B0 未索引空块", note: "直接复用，写回次数为 0，写回延迟为 0。" },
+    { id: "B1", cls: "empty", label: "B1 未索引空块", note: "直接复用，写回次数为 0，写回延迟为 0。" },
+    { id: "B2", cls: "dup", label: "B2 冗余块（P1 有副本）", note: "集群目录确认其他 Prefill 节点的 HBM 中仍有有效副本，直接释放本地块，Mooncake PUT 次数为 0。" },
+    { id: "B3", cls: "dup", label: "B3 冗余块（已有 L2 副本）", note: "共享 L2 中已有有效副本，优先释放本地块，无需重复写回。" },
+    { id: "B4", cls: "uniq", label: "B4 唯一副本叶子块", note: "该块是集群中的最后一份副本，触发按需写回（Lazy Last-Copy），异步写入 Mooncake 共享 L2。" },
+    { id: "B5", cls: "uniq", label: "B5 唯一副本叶子块", note: "仅在空闲块不足以满足分配请求时，按叶子块淘汰顺序将最后副本写入共享 L2。" }
   ];
   var queue = INIT_QUEUE.slice();
   var stats = { zeroPut: 0, lazyPut: 0 };
@@ -221,7 +221,7 @@
   function renderQueue(lastMsg) {
     queueBar.innerHTML = "";
     if (queue.length === 0) {
-      queueBar.innerHTML = '<div style="font-size:13px;color:var(--muted)">队列已全部模拟淘汰，点击「重置队列」重新演练。</div>';
+      queueBar.innerHTML = '<div style="font-size:13px;color:var(--muted)">队列中的所有块均已淘汰。点击「重置队列」可重新模拟。</div>';
     } else {
       queue.forEach(function(b, i) {
         var el = document.createElement("div");
@@ -230,8 +230,8 @@
         queueBar.appendChild(el);
       });
     }
-    evictLog.textContent = (lastMsg || "初始状态：BlockPool 空闲队列按 [未哈希空块 → 已有副本块 → 独有块] 排序，只有独有块被迫淘汰时才触发 Lazy Last-Copy 写回。") +
-      "\n累计统计：0-PUT 无损释放 = " + stats.zeroPut + " 块 | 唯一副本懒写 L2 = " + stats.lazyPut + " 块";
+    evictLog.textContent = (lastMsg || "初始状态：BlockPool 空闲块队列按 [未索引空块 → 冗余块 → 唯一副本块] 排序。仅在分配压力导致唯一副本块必须淘汰时，才触发最后副本按需写回（Lazy Last-Copy）。") +
+      "\n累计统计：无需写回（0-PUT） = " + stats.zeroPut + " 块 | 最后副本按需写回 L2 = " + stats.lazyPut + " 块";
   }
 
   slider.addEventListener("input", updateGauge);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>05 · Decode 临驱逐四重过滤卸载、引用计数 GC 与活性解耦</title>
+<title>05 · Decode 驱逐前卸载的四级过滤、引用计数 GC 与进程生命周期解耦</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -73,31 +73,31 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>05 · Decode 临驱逐四重过滤卸载、引用计数 GC 与活性解耦</h1>
-  <p class="sub">上半区测试 6 类候选块在四重准入漏斗下的去留；下半区模拟多会话共享前缀清理，以及 Decode 离线后 Prefill 的直查恢复。</p>
+  <h1>05 · Decode 驱逐前卸载的四级过滤、引用计数 GC 与进程生命周期解耦</h1>
+  <p class="sub">上半区展示 6 类候选块的四级准入过滤结果。下半区模拟多会话共享前缀块的回收过程，以及 Decode 进程离线后 Prefill 直接查询共享 L2 并恢复输出缓存的过程。</p>
 
   <section class="panel">
-    <h2 class="sim-h">A. 临驱逐四重过滤漏斗（DecodeEvictionOffloader）—— 点击候选块测试</h2>
+    <h2 class="sim-h">A. 驱逐前卸载的四级准入过滤（DecodeEvictionOffloader）—— 选择候选块查看过滤结果</h2>
     <div class="cand-row" id="candRow"></div>
     <div class="gates" id="gateRow"></div>
     <div class="verdict" id="verdict"></div>
   </section>
 
   <section class="panel">
-    <h2 class="sim-h">B. DecodeL2Registry 双向引用计数防误删 &amp; 进程活性解耦演练</h2>
+    <h2 class="sim-h">B. DecodeL2Registry 引用计数回收与进程生命周期解耦演示</h2>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
       <button class="btn" id="btnEndA" type="button">1. 结束 Session-A (ended=True)</button>
       <button class="btn" id="btnEndB" type="button">2. 结束 Session-B (ended=True)</button>
-      <button class="btn" id="btnKillD" type="button">3. 模拟 kill -9 Decode 节点</button>
-      <button class="btn" id="btnResetReg" type="button">重置演练</button>
+      <button class="btn" id="btnKillD" type="button">3. 模拟通过 kill -9 终止 Decode 进程</button>
+      <button class="btn" id="btnResetReg" type="button">重置演示</button>
     </div>
     <div class="grid2">
       <div class="box">
-        <strong>Mooncake <code>dl2:</code> 块状态与引用计数表</strong>
+        <strong>Mooncake <code>dl2:</code> 缓存块状态与会话引用计数</strong>
         <div class="code" id="regState"></div>
       </div>
       <div class="box">
-        <strong>Prefill 侧 <code>HybridLookup</code> 查询行为</strong>
+        <strong>Prefill 侧 <code>HybridLookup</code> 查询流程</strong>
         <div class="code" id="pLookup"></div>
       </div>
     </div>
@@ -106,32 +106,32 @@
   <article class="panel prose">
     <h2>原理与工程设计说明</h2>
 
-    <h3>一、为什么不能简单开启原生 <code>save_decode_cache=True</code></h3>
-    <p>当多轮会话中间出现几十秒到几分钟的工具调用停顿，或者 Decode 本机 HBM 压力较大时，上一轮生成的输出块可能在下一轮到达前就被 Decode HBM 淘汰。这时单靠 Decode 借出（04 篇）已经借不到。但如果直接开启全量保存 Decode 缓存，会产生两类严重副作用：</p>
+    <h3>一、直接启用原生 <code>save_decode_cache=True</code> 的局限性</h3>
+    <p>在多轮会话中，如果工具调用导致轮次间隔达到几十秒至几分钟，或 Decode 本地 HBM 容量压力较大，上一轮生成的输出 KV 块可能在下一轮请求到达前被淘汰。此时，Prefill 无法通过 Decode 闲置 KV 复用（Decode Lending，见第 04 篇）读取这些块。直接启用 Decode 缓存全量保存会带来以下两类问题：</p>
     <ul>
-      <li><strong>重复写放大</strong>：Decode HBM 里绝大多数块其实是从 Prefill 导入的 Prompt 块（<code>origin == "pd_import"</code>），全量落盘会和 Prefill Exclusive 产生双倍冗余，同时把大量一次性冷回复也塞进共享 CPU DRAM。</li>
-      <li><strong>格式冲突与 ITL 干扰</strong>：Decode 是 <code>TP4, PCP1</code> 原生分片布局，不能直接写进 Prefill 命名空间；若在 Decode 高负载阶段抢占带宽刷盘，还会拉高单步推理延迟。</li>
+      <li><strong>冗余写入与写放大</strong>：Decode HBM 中的绝大多数缓存块是从 Prefill 导入的 Prompt 块（<code>origin == "pd_import"</code>）。全量写入共享 L2 会与 Prefill Exclusive 的写入重复，形成双份副本，同时使大量低复用率的一次性回复占用共享 CPU DRAM。</li>
+      <li><strong>分片布局不兼容与 ITL 干扰</strong>：Decode 采用 <code>TP4, PCP1</code> 原生分片布局，无法直接写入 Prefill 命名空间。在 Decode 高负载期间写入共享 L2 还会引发带宽竞争，增加相邻输出 Token 之间的延迟（ITL）。</li>
     </ul>
 
-    <h3>二、临驱逐四重过滤与 0 字节冗余下沉</h3>
-    <p><code>DecodeEvictionOffloader</code> 只在块快要被 Decode 淘汰时（扫描空闲队列队头，而非依赖把 APC 缓存也算作空闲的 <code>get_num_free_blocks()</code>）才评估是否写进独立命名空间 <code>dl2:</code>，每块必须依次通过四道筛查：</p>
+    <h3>二、驱逐前（Pre-Eviction）四级准入过滤与跨 rank 写入去重</h3>
+    <p><code>DecodeEvictionOffloader</code> 扫描空闲队列头部，仅对即将被 Decode 淘汰的缓存块评估是否写入共享 L2 的独立命名空间 <code>dl2:</code>。由于 <code>get_num_free_blocks()</code> 会将自动前缀缓存（APC）中的可回收块也计入空闲块数量，卸载器不依赖该计数判断驱逐时机。候选块必须依次通过以下四级过滤：</p>
     <ol>
-      <li><strong>来源与引用</strong>：只接收 <code>origin == "local_compute"</code> 且 <code>ref_cnt == 0</code> 的已完结块，跳过所有 <code>pd_import</code> 与正在生成的活跃块。</li>
-      <li><strong>集群去重</strong>：通过本地 <code>PlacementTable.has_full_copy()</code> 检查；如果 Prefill 侧已经借走并持有完整副本，直接跳过。</li>
-      <li><strong>会话价值</strong>：经 Decode 侧 <code>SessionRetentionTracker</code> 筛查，跳过已结束会话和单轮冷请求，同时将这类冷块交给 <code>DecodeCacheOrder</code> 优先淘汰。</li>
-      <li><strong>水位与 ITL 门控</strong>：仅当 Mooncake 水位低于 0.84（第 2 层反压线）且 <code>DecodeLender</code> 门控放行时才执行异步 PUT；一旦 Decode 忙或 L2 紧缺立即暂停。</li>
+      <li><strong>块来源与引用计数</strong>：仅接收满足 <code>origin == "local_compute"</code> 且 <code>ref_cnt == 0</code> 的已完成计算的缓存块，跳过所有 <code>pd_import</code> 块及仍在生成中的活跃块。</li>
+      <li><strong>集群副本去重</strong>：调用本地 <code>PlacementTable.has_full_copy()</code> 检查副本状态。如果 Prefill 已通过 Decode 闲置 KV 复用获取并持有完整副本，则跳过该块的写入。</li>
+      <li><strong>会话保留条件</strong>：由 Decode 侧 <code>SessionRetentionTracker</code> 判断是否保留缓存，跳过已结束会话和单轮冷请求对应的缓存块，并由 <code>DecodeCacheOrder</code> 优先淘汰这些冷块。</li>
+      <li><strong>L2 水位与 ITL 门控</strong>：仅当 Mooncake L2 水位低于 0.84（第 2 层反压阈值）且 <code>DecodeLender</code> 门控放行时，才执行异步 PUT。Decode 负载过高或 L2 水位达到反压阈值时，立即暂停写入。</li>
     </ol>
-    <p>写入时保持 Decode 原生分片布局：MQA 与 Summary 仅由唯一归属的 TP rank 写入一次，SWA 各 TP rank 只写自己负责的注意力头，做到 0 字节跨 rank 重复写。写完立即释放临时 Pin 并把块移至淘汰队头。</p>
+    <p>写入共享 L2 时保留 Decode 原生分片布局。MQA 与 Summary 分别由其唯一归属的 TP rank 写入一次。对于 SWA，各 TP rank 仅写入自身负责的注意力头，跨 rank 冗余写入量为 0 字节。写入完成后立即解除临时固定（Pin），并将缓存块移至淘汰队列头部。</p>
 
-    <h3>三、Prefill 批量读取优化、双向引用计数 GC 与活性解耦</h3>
+    <h3>三、Prefill 批量读取优化、引用计数 GC 与进程生命周期解耦</h3>
     <ul>
-      <li><strong>10 倍以上读路径提速</strong>：早期实机日志显示，Prefill 逐 key 串行 <code>get</code> 加单块 Triton 启动需要 1.1–8.8 秒。升级为基于 32 MiB <code>_StageSlot</code> 的批量 <code>backend.get</code>、4 子页 Summary 去重（减少 75% 重复 GET）以及按存储视图聚合发射融合 Triton 后，读路径开销降了一个量级。</li>
-      <li><strong>双向引用计数防误删</strong>：多个多轮会话往往共享同一段系统提示词前缀。<code>DecodeL2Registry</code> 维护 <code>session → keys</code> 与 <code>key → ref_sessions</code> 双向映射，只有当所有引用该块的会话都结束（引用归零）时，才由归属 rank 异步发 <code>batch_remove</code> 清理，避免结束会话 A 时误删会话 B 仍在用的共享块。</li>
-      <li><strong>脱离 Decode 进程活性（<code>DECODE_L2_GEN = -1</code> + 确定性键直查）</strong>：当 Decode 高负载闭门时，probe 仍返回 <code>DECODE_L2_GEN = -1</code> 提示 Prefill 走共享 L2 零 Pin 拉取；即便 Decode 进程被强杀重启导致 ZMQ 失联，Prefill 侧 <code>HybridLookup</code> 也能按确定性规则拼出 <code>decode_l2_key</code> 直查 Mooncake <code>batch_is_exist</code>，照常恢复历史输出缓存。</li>
+      <li><strong>读取路径加速 10 倍以上</strong>：早期实机日志显示，Prefill 按键串行执行 <code>get</code> 并逐块启动 Triton 内核，耗时为 1.1–8.8 秒。优化后，Prefill 使用 32 MiB 的 <code>_StageSlot</code> 执行批量 <code>backend.get</code>，对 4 个子页共享的 Summary 去重（减少 75% 的重复 GET），并按存储视图聚合任务后启动融合 Triton 内核。读取路径开销降低了一个数量级。</li>
+      <li><strong>基于双向映射的引用计数回收</strong>：多个多轮会话可能共享同一段系统提示词前缀。<code>DecodeL2Registry</code> 维护 <code>session → keys</code> 与 <code>key → ref_sessions</code> 双向映射。仅当引用该块的所有会话均已结束、会话引用计数归零时，才由归属 rank 异步调用 <code>batch_remove</code> 回收该块，避免会话 A 结束时误删会话 B 仍在引用的共享块。</li>
+      <li><strong>缓存与 Decode 进程生命周期解耦（<code>DECODE_L2_GEN = -1</code> 与确定性键查询）</strong>：当 Decode 因高负载关闭门控时，probe 仍返回 <code>DECODE_L2_GEN = -1</code>，提示 Prefill 从共享 L2 读取缓存，无需固定 Decode HBM 中的缓存块。即使 Decode 进程被强制终止或重启，导致 ZMQ 连接中断，Prefill 侧 <code>HybridLookup</code> 仍可按确定性规则生成 <code>decode_l2_key</code>，直接调用 Mooncake 的 <code>batch_is_exist</code> 检查缓存块是否存在，并在命中后恢复历史输出缓存。</li>
     </ul>
 
     <div class="note">
-      <strong>实测结果：</strong>在双集群对照测试中，四重过滤拦截了 1,083 块已有副本块、1,127 块冷块与 1,166 次门控暂停写入，较全量写入减少 <strong>99.1%</strong> 无效 PUT；开启卸载后 Decode ITL 均值/P50/P95 变化为 +0.2% / +0.5% / +0.9%（低于 2% 门禁）。在 32 卡 1200s 长流全栈叠加测试中，相比 400G 纯 Mooncake 基线，L2 内存占用减少 <strong>50.1%</strong>，TTFT P50 下降 <strong>55.5%</strong>，并零错误完成 17,943 块 <code>dl2:</code> 下沉与实机跨格式回读。
+      <strong>实测结果：</strong>在双集群对照测试中，四级过滤跳过了 1,083 个已有完整副本的缓存块和 1,127 个冷块，门控机制暂停写入 1,166 次。与全量写入相比，无效 PUT 次数减少 <strong>99.1%</strong>。启用卸载后，Decode ITL 的均值、P50 和 P95 分别变化 +0.2% / +0.5% / +0.9%，均低于 2% 的验收阈值。在 32 卡 1200s 长流量全栈联合测试中，相比 400G 纯 Mooncake 基线，L2 内存占用减少 <strong>50.1%</strong>，TTFT P50 下降 <strong>55.5%</strong>。实机测试完成了 17,943 个缓存块向 <code>dl2:</code> 命名空间的写入及跨格式回读，未发生错误。
     </div>
   </article>
 </div>
@@ -146,50 +146,50 @@
 
   var CANDIDATES = [
     {
-      name: "1. pd_import Prompt 块",
+      name: "1. pd_import 导入的 Prompt 块",
       g: [false, null, null, null],
-      reasons: ["拦截：origin=='pd_import'（来自 Prefill 导入，绝不重写）", "未到达", "未到达", "未到达"],
+      reasons: ["拒绝：origin=='pd_import'（由 Prefill 导入，跳过重复写入）", "未到达", "未到达", "未到达"],
       pass: false,
-      out: "0 PUT（拦截于 Gate 1）— 消除原生全量保存对 Prompt 块的重复写放大。"
+      out: "0 PUT（Gate 1 拒绝）— 跳过已导入的 Prompt 块，避免全量保存导致的写放大。"
     },
     {
-      name: "2. ref_cnt > 0 运行中块",
+      name: "2. ref_cnt > 0 活跃块",
       g: [false, null, null, null],
-      reasons: ["拦截：ref_cnt>0 属于正在生成的活跃块", "未到达", "未到达", "未到达"],
+      reasons: ["拒绝：ref_cnt>0，缓存块仍在使用中", "未到达", "未到达", "未到达"],
       pass: false,
-      out: "0 PUT（拦截于 Gate 1）— 只处理本轮已完结、ref_cnt==0 的闲置缓存块。"
+      out: "0 PUT（Gate 1 拒绝）— 仅处理本轮已完成计算且 ref_cnt==0 的闲置缓存块。"
     },
     {
-      name: "3. P 已有全副本 (has_full_copy)",
+      name: "3. Prefill 已有完整副本（has_full_copy）",
       g: [true, false, null, null],
-      reasons: ["通过：ref_cnt==0 且 local_compute", "拦截：PlacementTable.has_full_copy()==True（Prefill 已持有）", "未到达", "未到达"],
+      reasons: ["通过：ref_cnt==0，来源为 local_compute", "拒绝：PlacementTable.has_full_copy()==True（Prefill 已持有完整副本）", "未到达", "未到达"],
       pass: false,
-      out: "0 PUT（拦截于 Gate 2）— 单轮实测此项拦截 1,083 块冗余写入。"
+      out: "0 PUT（Gate 2 拒绝）— 单轮实测避免了 1,083 个缓存块的冗余写入。"
     },
     {
-      name: "4. 已结束 / 单轮冷请求块",
+      name: "4. 已结束会话或单轮冷请求的缓存块",
       g: [true, true, false, null],
-      reasons: ["通过：local_compute 闲置块", "通过：Prefill 无副本", "拦截：SessionRetentionTracker 判定 ended=True 或单轮冷请求", "未到达"],
+      reasons: ["通过：local_compute 闲置块", "通过：Prefill 无完整副本", "拒绝：SessionRetentionTracker 判定 ended=True 或请求为单轮冷请求", "未执行"],
       pass: false,
-      out: "0 PUT（拦截于 Gate 3）— 单轮实测拦截 1,127 块冷写，同时由 DecodeCacheOrder 优先淘汰。"
+      out: "0 PUT（Gate 3 拒绝）— 单轮实测跳过了 1,127 个冷块的写入，并由 DecodeCacheOrder 优先淘汰这些块。"
     },
     {
-      name: "5. 活跃多轮但 MC 水位 >= 84%",
+      name: "5. 活跃多轮会话，Mooncake L2 水位 >= 84%",
       g: [true, true, true, false],
-      reasons: ["通过：local_compute 闲置块", "通过：Prefill 无副本", "通过：活跃多轮会话", "拦截：Mooncake 水位 >= 84% 或 DecodeLender 门控关闭"],
+      reasons: ["通过：local_compute 闲置块", "通过：Prefill 无完整副本", "通过：活跃多轮会话", "拒绝：Mooncake L2 水位 >= 84% 或 DecodeLender 门控关闭"],
       pass: false,
-      out: "0 PUT（拦截于 Gate 4）— 第 2 层反压停写生效，优先保住 Decode ITL 与 L2 空间。"
+      out: "0 PUT（Gate 4 拒绝）— 第 2 层反压机制暂停写入，限制对 Decode ITL 的影响并保留 L2 可用容量。"
     },
     {
-      name: "6. 活跃多轮 + 水位健康",
+      name: "6. 活跃多轮会话，L2 水位低于阈值",
       g: [true, true, true, true],
-      reasons: ["通过：ref_cnt==0, ready, local_compute", "通过：Prefill 无全副本", "通过：活跃多轮长上下文会话", "通过：门控放行且 MC 水位 < 84%"],
+      reasons: ["通过：ref_cnt==0，ready，来源为 local_compute", "通过：Prefill 无完整副本", "通过：活跃的多轮长上下文会话", "通过：门控放行且 Mooncake L2 水位 < 84%"],
       pass: true,
-      out: "放行异步 PUT：写入确定性 dl2: 键（含 Partial Summary 裁剪写），写完即释放 Pin 并移向淘汰队头。无效 PUT 总计削减 99.1%。"
+      out: "执行异步 PUT：使用确定性 dl2: 键写入共享 L2（含 Partial Summary 裁剪写入）。写入完成后立即解除 Pin，并将缓存块移至淘汰队列头部。实测无效 PUT 总次数减少 99.1%。"
     }
   ];
 
-  var GATE_TITLES = ["Gate 1 · 来源与引用", "Gate 2 · 集群去重", "Gate 3 · 会话价值", "Gate 4 · 水位与门控"];
+  var GATE_TITLES = ["Gate 1 · 块来源与引用计数", "Gate 2 · 集群副本去重", "Gate 3 · 会话保留条件", "Gate 4 · L2 水位与 ITL 门控"];
   var curCand = 5;
 
   function renderFunnel() {
@@ -213,7 +213,7 @@
     }).join("");
     var vd = document.getElementById("verdict");
     vd.className = "verdict " + (c.pass ? "v-ok" : "v-drop");
-    vd.textContent = "决策结果：" + c.out;
+    vd.textContent = "卸载决策：" + c.out;
   }
 
   var state = { aAlive: true, bAlive: true, dAlive: true };
@@ -226,27 +226,27 @@
     var aOnlyDeleted = !state.aAlive;
 
     var regTxt =
-      "Decode 节点状态: " + (state.dAlive ? "ONLINE (正常运行)" : "DEAD (已 kill -9 离线)") + "\n" +
+      "Decode 进程状态：" + (state.dAlive ? "ONLINE (正常运行)" : "DEAD (已通过 kill -9 终止)") + "\n" +
       "--------------------------------------------------\n" +
-      "1) dl2:shared_prefix_k0 (A/B 共享前缀):\n" +
+      "1) dl2:shared_prefix_k0 (A/B 共享前缀块):\n" +
       "   ref_sessions = [" + (sharedRefs.join(", ") || "空") + "]\n" +
-      "   状态 = " + (sharedDeleted ? "引用归零 -> 异步 batch_remove (MQA 仅 tp_rank==0 发删)" : "保留在 Mooncake（尚有活跃会话引用，不误删）") + "\n\n" +
-      "2) dl2:sessionA_tail_k1 (仅 Session-A 独占):\n" +
+      "   状态 = " + (sharedDeleted ? "会话引用计数归零 -> 异步调用 batch_remove (MQA 仅由 tp_rank==0 发起删除请求)" : "保留在 Mooncake L2（仍有活跃会话引用）") + "\n\n" +
+      "2) dl2:sessionA_tail_k1 (Session-A 独占尾块):\n" +
       "   ref_sessions = [" + (state.aAlive ? "Session-A" : "空") + "]\n" +
-      "   状态 = " + (aOnlyDeleted ? "引用归零 -> 立即异步 batch_remove 释放内存" : "活跃保留中");
+      "   状态 = " + (aOnlyDeleted ? "会话引用计数归零 -> 立即异步调用 batch_remove 释放内存" : "保留在 Mooncake L2（Session-A 仍在引用）");
 
     var pTxt;
     if (sharedDeleted) {
-      pTxt = "Session-A 与 Session-B 均已结束，共享前缀与独占尾块均已主动回收，无内存泄漏。";
+      pTxt = "Session-A 与 Session-B 均已结束，共享前缀块与独占尾块的会话引用计数均已归零，已触发异步回收。";
     } else if (!state.dAlive) {
-      pTxt = "Decode 节点已宕机（ZMQ 不可达）\n" +
-             "-> Prefill HybridLookup 按确定性规则拼出 decode_l2_key，直查 Mooncake batch_is_exist\n" +
-             "-> 命中 dl2:shared_prefix_k0，走批量拉取 + 融合 Triton 重排\n" +
-             "-> 缓存寿命脱离 Decode 进程活性，下一轮仍可无中断命中。";
+      pTxt = "Decode 进程已终止（ZMQ 不可达）\n" +
+             "-> Prefill 侧 HybridLookup 按确定性规则生成 decode_l2_key，直接调用 Mooncake batch_is_exist\n" +
+             "-> 命中 dl2:shared_prefix_k0，批量读取后调用融合 Triton 内核重排数据\n" +
+             "-> 缓存与 Decode 进程生命周期解耦，下一轮请求仍可复用共享 L2 中的缓存。";
     } else {
-      pTxt = "Decode 在线（即使 gate_open()==False 高并发闭门）：\n" +
-             "-> Decode probe 返回 DECODE_L2_GEN (-1) 指向共享 L2\n" +
-             "-> Prefill 调度前做 exists 预检防假阳性，批量拉取 dl2: 块并融合 Triton 解包。";
+      pTxt = "Decode 进程在线（包括高并发下门控关闭的情况，即 gate_open()==False）：\n" +
+             "-> Decode probe 返回 DECODE_L2_GEN (-1)，指示 Prefill 从共享 L2 读取缓存\n" +
+             "-> Prefill 在调度前执行 exists 预检以避免误判命中，随后批量读取 dl2: 块并调用融合 Triton 内核解包。";
     }
     document.getElementById("regState").textContent = regTxt;
     document.getElementById("pLookup").textContent = pTxt;

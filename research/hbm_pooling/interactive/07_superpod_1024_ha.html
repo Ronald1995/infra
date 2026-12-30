@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>07 · 1024 卡超节点扩展性、分片高可用与故障自愈</title>
+<title>07 · 1024 卡超节点可扩展性、分片高可用与故障自愈</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -70,19 +70,19 @@
       <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
       <a class="btn" href="06_dram_tier_borrowing.html">← 上一篇</a>
       <a class="btn" href="../07_superpod_1024_scalability_and_reliability.md" data-md="../07_superpod_1024_scalability_and_reliability.md">阅读设计文档</a>
-      <a class="btn" href="08_prefix_safe_eviction_and_pin_modes.html">下一篇：08 前缀安全与双 Pin →</a>
+      <a class="btn" href="08_prefix_safe_eviction_and_pin_modes.html">下一篇：08 前缀安全与两种 Pin 模式 →</a>
     </div>
-    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+    <button class="btn" id="themeBtn" type="button">切换明暗主题</button>
   </nav>
 
-  <h1>07 · 1024 卡超节点分片高可用、O(1) 索引剪枝与块级自愈</h1>
-  <p class="sub">切换下方 6 种运行与故障模式，观察 8 分片一致性哈希目录、本地索引剪枝、租约超时回收与块级隔离如何在百节点规模下收束故障半径。</p>
+  <h1>07 · 1024 卡超节点分片高可用、O(1) 探测剪枝与块级故障隔离</h1>
+  <p class="sub">切换下方 6 种运行与故障场景，观察在百节点规模下，基于一致性哈希的 8 分片目录、本地索引探测剪枝、租约到期回收与块级隔离如何限制故障影响范围。</p>
 
   <div class="actions" id="actRow"></div>
 
   <section class="panel">
     <div class="kpi-row" id="kpiRow"></div>
-    <strong style="font-size:13.5px">8 分片一致性哈希 <code>ShardedDirectory</code>（按 <code>page_key</code> 散列，服务 128 个 Peer / 1024 卡）</strong>
+    <strong style="font-size:13.5px">基于一致性哈希的 8 分片目录 <code>ShardedDirectory</code>（按 <code>page_key</code> 分片，覆盖 128 个 Peer / 1024 卡）</strong>
     <div class="shards" id="shardGrid"></div>
     <div class="grid2">
       <div class="box">
@@ -90,37 +90,37 @@
         <p id="scDesc" style="margin:0;color:var(--muted)"></p>
       </div>
       <div class="box">
-        <h3>事件轨迹与跨进程 Prometheus 指标</h3>
+        <h3>事件日志与跨进程聚合的 Prometheus 指标</h3>
         <pre id="scLog"></pre>
       </div>
     </div>
   </section>
 
   <article class="panel prose">
-    <h2>原理与工程设计说明</h2>
+    <h2>设计原理与工程实现</h2>
 
-    <h3>一、从 32 卡扩到 1024 卡（128 个 Peer）会撞上哪四个瓶颈</h3>
+    <h3>一、从 32 卡扩展至 1024 卡（128 个 Peer）的四项主要瓶颈</h3>
     <ul>
-      <li><strong>单点目录过载与整群降级</strong>：如果全集群共用一个目录 Leader，目录节点一旦抖动或失联，所有节点都会瞬间退回保守全量写回，引发 L2 写风暴。</li>
-      <li><strong>恢复惊群引发二次雪崩</strong>：早期实机曾出现过目录短时失联恢复后，成员瞬间把 5 万多个存量块打包一次性重发，直接打爆 ZMQ 队列再次触发超时降级的死循环。</li>
-      <li><strong>无索引全群广播探测</strong>：没有 Hint 或 Hint 未命中时，向 128 个 Peer 广播 <code>probe</code> 会让控制面 RPC 呈平方级增长。</li>
-      <li><strong>异步读取异常带来的永久锁死或内存破坏</strong>：如果读取方在 <code>begin_read</code> 后被 <code>kill -9</code> 强杀，来不及发 <code>release</code>，源端被 Pin 住的物理块就会永久泄漏；如果远端 DMA 处于不确定超时状态，直接把目标物理块交还空闲池会存在在途 DMA 踩写新请求的风险。</li>
+      <li><strong>单点目录过载与全集群降级</strong>：全集群共用一个目录 Leader 时，目录节点出现响应延迟波动或失联，可能导致所有节点同时回退至保守的全量写回模式，使共享 L2 的写入负载骤增。</li>
+      <li><strong>恢复阶段的惊群效应与级联故障</strong>：早期实机测试中，目录短暂失联后恢复，成员节点集中重发 5 万多个存量块的目录信息，导致 ZMQ 队列过载，再次触发超时降级，形成反复重连与降级的循环。</li>
+      <li><strong>无索引时的全集群广播探测</strong>：缺少路由提示（Hint）或 Hint 未命中时，若每个节点均向 128 个 Peer 广播 <code>probe</code>，则在各节点请求速率不变的条件下，控制面 RPC 总量随节点数呈平方级增长。</li>
+      <li><strong>异步读取异常导致的 Pin 引用泄漏与内存覆写风险</strong>：若读取进程在 <code>begin_read</code> 后被 <code>kill -9</code> 强制终止，未能发送 <code>release</code>，源端物理块的 Pin 引用可能长期无法释放。若远端 DMA 超时且完成状态不确定，直接将目标物理块归还空闲池，可能导致在途 DMA 覆写新请求的数据。</li>
     </ul>
 
-    <h3>二、五项高可用与扩展机制</h3>
+    <h3>二、五项高可用与可扩展性机制</h3>
     <ol>
-      <li><strong>分片目录与最小故障半径（<code>ShardedDirectoryClient</code>）</strong>：按 <code>page_key</code> 做一致性哈希，将目录拆为 4–8 个分片。单个分片断网或超时超过阈值时，<strong>只有哈希落在该分片的 1/K 键空间进入保守写回</strong>，其余 (K-1)/K 分片继续正常执行 Exclusive 共享；并行心跳自动跳过已降级分片，不拖慢正常请求。</li>
-      <li><strong>错峰重连与分块重建防惊群</strong>：故障分片恢复可达后，128 个成员先按确定性 <code>directory_rejoin_jitter_s</code> 错峰重连，再调用 <code>rebuild_shard(chunk_size=4096)</code> 将万级存量键拆为固定 4096 块的小帧平滑对齐目录；配合控制面切换 <code>msgspec</code> 二进制协议与 32MB 帧上限，消除大包序列化与截断饿死问题。</li>
-      <li><strong><code>PlacementTable</code> O(1) 本地剪枝与分层探测上限</strong>：每个 Prefill 通过增量事件订阅维护本地全局块位置视图。冷未命中时直接查本地表为空，直接发 <strong>0 次网络 RPC</strong>；热命中时只向 Top-1/Top-2 候选节点发单播；即使无索引回退，也受 <code>probe_max_peers=8</code> 与同域 <code>probe_same_cell_only=True</code> 严格封顶。</li>
-      <li><strong>活跃 Grant 租约上限防 Pin 泄漏</strong>：<code>owner.py</code> 对每笔在途读取强制施加租约上限 <code>max_active_grant_ms = max(30_000, 3 * grant_ms)</code>，配合 generation 与截止时间校验以及 1s→30s 指数退避。读端即使被强杀，源端也会在 30–60 秒内自动回收 Pin 预算。</li>
-      <li><strong>不确定 DMA 错误块级隔离（<code>PeerQuarantine</code>）</strong>：捕获 <code>UncertainReadError</code> 时，系统不崩溃也不重启进程，而是仅把受影响的目标物理块登记到 <code>PeerQuarantine</code> 持有额外引用禁止复用，当前请求直接降级为本地 Prefill 重算。只有当被隔离块超过池容量 <code>1/16</code> 时才触发节点级远端读熔断并上报监控告警。</li>
+      <li><strong>分片目录与故障隔离（<code>ShardedDirectoryClient</code>）</strong>：对 <code>page_key</code> 应用一致性哈希，将目录划分为 4–8 个分片。设分片数为 K，当单个分片失联或超时次数达到阈值时，<strong>仅映射至该分片的约 1/K 键空间切换至保守写回模式</strong>，其余约 (K-1)/K 的键空间继续采用 Exclusive 共享策略。并行心跳检测自动跳过已降级分片，避免阻塞正常请求。</li>
+      <li><strong>通过错峰重连与分批重建抑制惊群效应</strong>：故障分片恢复可达后，128 个成员节点根据 <code>directory_rejoin_jitter_s</code> 设定的确定性延迟错峰重连，再调用 <code>rebuild_shard(chunk_size=4096)</code>，按每批最多 4096 个键分批同步上万条存量目录记录。控制面采用 <code>msgspec</code> 二进制编码，并将单帧大小限制为 32MB，以降低大消息的序列化开销，避免消息截断导致重建长期无法完成。</li>
+      <li><strong>基于 <code>PlacementTable</code> 的 O(1) 本地探测剪枝与分层探测限制</strong>：每个 Prefill 节点通过订阅增量事件，在本地维护全局 KV 块位置索引。冷未命中时，若本地索引未返回候选节点，则跳过全集群广播探测，发起 <strong>0 次网络 RPC</strong>。索引命中时，仅向 Top-1/Top-2 候选节点发起单播探测，以确认 HBM 对端命中。无索引时，回退探测通过 <code>probe_max_peers=8</code> 限制候选节点数量，并通过 <code>probe_same_cell_only=True</code> 将探测范围限定在同一分域内。</li>
+      <li><strong>通过读取授权（Grant）租约上限防止 Pin 引用泄漏</strong>：<code>owner.py</code> 为每笔在途读取设置租约上限 <code>max_active_grant_ms = max(30_000, 3 * grant_ms)</code>，并结合 generation 校验、截止时间校验和 1s→30s 指数退避机制处理异常。即使读取进程被强制终止，源端也会在 30–60 秒内自动释放相应的 Pin 引用，回收占用的 Pin 预算。</li>
+      <li><strong>DMA 完成状态不确定时的块级隔离（<code>PeerQuarantine</code>）</strong>：捕获 <code>UncertainReadError</code> 后，系统仅将受影响的目标物理块登记至 <code>PeerQuarantine</code>，通过持有额外引用阻止这些块被复用。当前请求回退至本地 Prefill 重算，无需重启进程。仅当隔离块数量超过块池容量的 <code>1/16</code> 时，才触发节点级远端读取熔断并上报告警。</li>
     </ol>
 
     <h3>三、跨进程可观测性</h3>
-    <p>vLLM V1 架构下，调度和 <code>peer_l1</code> 运行在 <code>EngineCore</code> 子进程中，而 Prometheus <code>/metrics</code> 暴露在 <code>APIServer</code> 父进程，早期直接注册在子进程里的指标外部完全抓不到。现已通过 <code>AscendStoreKVConnectorStats</code> 将所有 <code>vllm:peer_l1_*</code> 指标（命中 token、Hint 跳过次数、隔离块数、目录降级次数、门控关闭次数等）跨进程聚合到 APIServer 统一暴露。</p>
+    <p>在 vLLM V1 架构中，调度器和 <code>peer_l1</code> 运行于 <code>EngineCore</code> 子进程，Prometheus <code>/metrics</code> 端点由 <code>APIServer</code> 父进程提供。早期实现仅在子进程中注册指标，导致 Prometheus 无法通过该端点采集这些指标。当前实现通过 <code>AscendStoreKVConnectorStats</code> 将所有 <code>vllm:peer_l1_*</code> 指标跨进程聚合至 APIServer 并统一导出，包括 HBM 对端命中的 token 数、根据 Hint 跳过广播探测的次数、隔离块数、目录降级次数和门控关闭次数等。</p>
 
     <div class="note">
-      <strong>仿真与实机混沌验证：</strong>在 128-Peer × 8-Shard 仿真套件中，冷未命中 RPC 从 128 降至 0（4.97 ms），10,000 键分块重建准确拆分为 <code>[4096, 4096, 1808]</code>。在 4 节点实机混沌演练中，业务流量下使用 <code>iptables DROP</code> 切断 Shard-1 期间，16/16 请求全部返回 HTTP 200（另一分片保持正常 Exclusive，0 traceback）；撤除拦截后自动重建，热读延迟缩短为断网前的 1/2.1。
+      <strong>仿真与实机故障注入验证：</strong>在 128-Peer × 8-Shard 仿真测试中，单次冷未命中的探测 RPC 数从 128 降至 0，查询耗时为 4.97 ms。重建 10,000 个键时，各批次的键数为 <code>[4096, 4096, 1808]</code>。在 4 节点实机故障注入测试中，业务流量持续运行，使用 <code>iptables DROP</code> 隔离 Shard-1。隔离期间，16/16 个请求均返回 HTTP 200，另一分片维持正常的 Exclusive 共享策略，异常堆栈记录数为 0（0 traceback）。解除网络隔离后，目录自动重建，缓存命中读取延迟降至断网前的 1/2.1。
     </div>
   </article>
 </div>
@@ -136,56 +136,56 @@
   var MODES = [
     {
       id: "healthy",
-      btn: "1. 正常态（8 分片全绿）",
-      kpis: [["8 / 8", "健康分片"], ["100%", "HTTP 200 成功率"], ["0", "degraded / traceback"], ["msgspec", "二进制控制面"]],
+      btn: "1. 稳态运行（8 个分片正常）",
+      kpis: [["8 / 8", "健康分片数"], ["100%", "HTTP 200 响应率"], ["0", "降级次数 / 异常堆栈数"], ["msgspec", "控制面二进制编码"]],
       shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
-      title: "128-Peer × 8-Shard 稳态运行：无单点瓶颈与广播风暴",
-      desc: "控制面使用 msgspec 二进制编码降低大包序列化开销；心跳 TTL 30–60s 且 Leader 自身免驱逐；指标通过 KVConnectorStats 跨进程汇总至 APIServer /metrics。",
+      title: "128-Peer × 8-Shard 稳态运行：分片目录与广播探测剪枝",
+      desc: "控制面采用 msgspec 二进制编码，降低大消息的序列化开销。心跳 TTL 为 30–60s，Leader 自身不参与超时驱逐。指标通过 KVConnectorStats 跨进程聚合，由 APIServer 的 /metrics 端点统一导出。",
       log: "# Prometheus (/metrics @ APIServer)\npeer_l1_hit_tokens_total = 8,691,200\npeer_l1_hint_fanout_skipped_total = 131 / 131 (100%)\npeer_l1_quarantined_blocks = 0\npeer_l1_leader_degraded_entries = 0"
     },
     {
       id: "drop",
-      btn: "2. 注入 Shard-1 断网",
-      kpis: [["7 / 8", "维持 Exclusive"], ["12.5%", "故障影响半径"], ["100%", "在线 HTTP 200"], ["0", "全局阻塞 / 报错"]],
+      btn: "2. 注入 Shard-1 网络故障",
+      kpis: [["7 / 8", "维持 Exclusive 的分片数"], ["12.5%", "受影响键空间占比"], ["100%", "HTTP 200 响应率"], ["0", "全局阻塞 / 错误次数"]],
       shardStates: ["ok","down","ok","ok","ok","ok","ok","ok"],
-      title: "单分片失联：仅 1/8 键空间保守降级写回，其余 7/8 分片维持 Exclusive",
-      desc: "当 Shard-1 被 iptables DROP 隔离时，仅哈希落入 Shard-1 的 key 转入保守写回，不卡死淘汰与调度；其余 7 个分片继续正常执行 Exclusive 与跨节点 HBM 读。实机演练期间 100% HTTP 200、0 traceback。",
+      title: "单分片失联：仅 1/8 的键空间切换至保守写回，其余 7/8 的分片维持 Exclusive",
+      desc: "使用 iptables DROP 隔离 Shard-1 后，仅映射至 Shard-1 的键切换至保守写回模式，淘汰与调度流程保持正常。其余 7 个分片继续采用 Exclusive 共享策略，并支持对端 HBM 读取。实机故障注入期间，HTTP 200 响应率为 100%，异常堆栈记录数为 0（0 traceback）。",
       log: "[WARN] Shard-1 RPC timeout >= leader_fail_threshold\n[INFO] Shard-1 enters scoped conservative writeback (12.5% keyspace)\n[INFO] Shards 0,2,3,4,5,6,7 stay LIVE Exclusive (87.5% keyspace)\n[METRIC] http_200_rate=100.0%, degrading_safely=0, traceback=0"
     },
     {
       id: "heal",
-      btn: "3. Shard-1 恢复（错峰分块）",
-      kpis: [["8 / 8", "平滑自愈"], ["4096", "单帧分块上限"], ["2.1x", "恢复后热读加速"], ["0", "二次雪崩超时"]],
+      btn: "3. Shard-1 恢复（错峰重连与分批重建）",
+      kpis: [["8 / 8", "恢复后健康分片数"], ["4096", "单批键数上限"], ["2.1x", "恢复后缓存命中读取加速比"], ["0", "恢复期间再次超时次数"]],
       shardStates: ["ok","heal","ok","ok","ok","ok","ok","ok"],
-      title: "分片恢复防惊群：jitter 错峰重连 + 4096 分块增量重建",
-      desc: "成员按确定性 directory_rejoin_jitter_s 错峰重连，再调用 rebuild_shard(chunk_size=4096) 把 10,000 keys 拆为 [4096, 4096, 1808] 小帧平滑对齐，消除恢复瞬间打爆 ZMQ 的死循环。",
+      title: "分片恢复时抑制惊群效应：基于 jitter 的错峰重连与每批最多 4096 个键的目录重建",
+      desc: "成员节点根据 directory_rejoin_jitter_s 设定的确定性延迟错峰重连，再调用 rebuild_shard(chunk_size=4096)，将 10,000 个键按 [4096, 4096, 1808] 分批同步至目录，避免集中重发导致 ZMQ 队列过载和反复超时降级。",
       log: "[INFO] Shard-1 reachable -> applying directory_rejoin_jitter_s\n[INFO] rebuild_shard(keys=10000, chunk_size=4096) -> batches=[4096, 4096, 1808]\n[INFO] Shard-1 back to HEALTHY (0 re-degrade storms)\n[BENCH] post-heal warm latency speedup: 2.1x (4455ms -> 2077ms)"
     },
     {
       id: "prune",
-      btn: "4. 128-Peer 冷查 O(1) 剪枝",
-      kpis: [["128 -> 0", "冷查 RPC 数量"], ["4.97 ms", "128-Peer 查表耗时"], ["1 / 128", "热命中仅单播"], ["8 / 128", "无索引上限封顶"]],
+      btn: "4. 128-Peer 冷未命中 O(1) 探测剪枝",
+      kpis: [["128 -> 0", "冷未命中探测 RPC 数"], ["4.97 ms", "128-Peer 索引查询耗时"], ["1 / 128", "HBM 对端命中单播探测数"], ["8 / 128", "无索引时的探测节点数上限"]],
       shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
-      title: "无 Hint 场景也不广播：PlacementTable 本地 O(1) 剪枝压至 0–1 次 RPC",
-      desc: "通过订阅 KV 事件维护本地 PlacementTable：冷未命中查表为空直接跳过全部 128 个 Peer（0 RPC，4.97ms）；热命中仅单播 Top-1/Top-2 候选节点；无索引回退受 probe_max_peers=8 封顶。",
+      title: "无 Hint 时跳过全集群广播探测：PlacementTable 本地 O(1) 剪枝，仿真中仅需 0–1 次 RPC",
+      desc: "通过订阅 KV 事件维护本地 PlacementTable。冷未命中时，若索引未返回候选节点，则跳过对全部 128 个 Peer 的探测（0 RPC，4.97ms）。索引命中时，仅向 Top-1/Top-2 候选节点发起单播探测，确认 HBM 对端命中。无索引时，回退探测的节点数量受 probe_max_peers=8 限制。",
       log: "[SIM 128-Peer x 8-Shard] Cold miss lookup:\n  broadcast_probes = 0 (pruned from 128 peers)\n  lookup_latency   = 4.97 ms\n[SIM 128-Peer x 8-Shard] Warm hit lookup:\n  unicast_probes   = 1 / 128 -> HIT -> HCCS/RDMA direct pull"
     },
     {
       id: "kill9",
-      btn: "5. 读端 kill -9（租约回收）",
-      kpis: [["<= 60s", "源端 Pin 自动回收"], ["1s->30s", "Owner 指数退避"], ["0", "永久 Pin 泄漏"], ["Safe", "generation 校验"]],
+      btn: "5. 读取进程 kill -9（租约到期回收）",
+      kpis: [["<= 60s", "源端 Pin 自动释放时限"], ["1s->30s", "Owner 指数退避"], ["0", "永久泄漏的 Pin 引用数"], ["Safe", "generation 校验"]],
       shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
-      title: "读端强杀：max_active_grant_ms 租约上限防止源端永久 Pin 泄漏",
-      desc: "读取方在 begin_read 后被 kill -9 无法发送 release 时，owner.py 依据 max_active_grant_ms = max(30_000, 3 * grant_ms) 在 30–60 秒内自动回收源端 Pin，并对异常读端执行指数退避。",
+      title: "读取进程被强制终止：通过 max_active_grant_ms 限制租约时长，防止源端 Pin 引用泄漏",
+      desc: "读取进程在 begin_read 后被 kill -9 强制终止，无法发送 release 时，owner.py 根据租约上限 max_active_grant_ms = max(30_000, 3 * grant_ms)，在 30–60 秒内自动释放源端 Pin 引用，并对异常读取端采用指数退避策略。",
       log: "[FAULT] Reader P3 killed (-9) mid-transfer (grant_id=9821)\n[OWNER] Active grant exceeded max_active_grant_ms (30s..60s)\n[OWNER] Reclaiming pinned source blocks -> ref_cnt decremented\n[OWNER] Applying backoff 1s -> 2s -> ... -> 30s; 0 pin leak"
     },
     {
       id: "quarantine",
-      btn: "6. DMA 异常 -> 块级隔离",
-      kpis: [["块级", "仅隔离受影响块"], ["本地重算", "当前请求正常返回"], ["1 / 16", "熔断比例上限"], ["0", "整机进程崩溃"]],
+      btn: "6. DMA 完成状态不确定（块级隔离）",
+      kpis: [["块级", "仅隔离受影响的目标块"], ["本地重算", "当前请求回退策略"], ["1 / 16", "隔离块占比熔断阈值"], ["0", "进程崩溃次数"]],
       shardStates: ["ok","ok","ok","ok","ok","ok","ok","ok"],
-      title: "UncertainReadError 不崩溃：PeerQuarantine 锁住坏块并降级本地重算",
-      desc: "无法确认对端异步 DMA 是否仍在写入目标块时，只将目标块登记进 PeerQuarantine 持有额外引用禁止复用，当前请求直接降级本地重算返回 HTTP 200；隔离比例超过 1/16 时才暂停该节点远端读并告警。",
+      title: "UncertainReadError 异常处理：PeerQuarantine 隔离目标块，请求回退至本地重算",
+      desc: "无法确认对端异步 DMA 是否已完成写入时，仅将受影响的目标块登记至 PeerQuarantine，通过持有额外引用阻止这些块被复用。当前请求回退至本地 Prefill 重算并返回 HTTP 200。仅当隔离块占比超过 1/16 时，才暂停该节点的远端读取并上报告警。",
       log: "[ERROR] UncertainReadError on dst_block_ids=[714, 715]\n[QUARANTINE] Pinning [714, 715] in PeerQuarantine (forbid reuse)\n[FALLBACK] Request downgraded to local recompute (HTTP 200)\n[HEALTH] quarantined_ratio = 2 / 40960 (< 1/16 circuit breaker)"
     }
   ];
@@ -213,7 +213,7 @@
 
     shardGrid.innerHTML = m.shardStates.map(function(st, idx) {
       var cls = st === "down" ? " down" : (st === "heal" ? " heal" : "");
-      var txt = st === "down" ? "DISCONNECTED (保守降级)" : (st === "heal" ? "REBUILDING (4096 分块)" : "HEALTHY (Exclusive 正常)");
+      var txt = st === "down" ? "DISCONNECTED (保守写回)" : (st === "heal" ? "REBUILDING (每批最多 4096 个键)" : "HEALTHY (维持 Exclusive)");
       return '<div class="shard' + cls + '"><strong>Shard-' + idx + '</strong><div>' + txt + '</div></div>';
     }).join("");
 

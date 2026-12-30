@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>01 · Router 前缀归位、负载均衡、Soft Cell 与 Hint 单播</title>
+<title>01 · Router 前缀归位、负载均衡、Soft Cell 与 HBM 对端命中</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
@@ -71,8 +71,8 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>01 · Router 前缀归位、负载均衡、Soft Cell 与 X-Peer-L1-Hint 单播探测</h1>
-  <p class="sub">切换下方 5 个路由场景，观察本地前缀键、Prefix-Home 汇聚、拥塞卸载单播提示、软分域溢出与防自指守卫的工作过程。</p>
+  <h1>01 · Router 前缀归位、负载均衡、Soft Cell 与 HBM 对端命中（Peer-L1）</h1>
+  <p class="sub">切换下方 5 个路由场景，查看本地前缀键生成、Prefix-Home 归位、拥塞卸载触发 HBM 对端命中、Soft Cell 跨域溢出及 X-Peer-L1-Hint 自指校验的处理流程。</p>
 
   <div class="tabs" id="tabs"></div>
 
@@ -85,57 +85,57 @@
         <div class="pill-row" id="scMetrics"></div>
       </div>
       <div class="box">
-        <h3>HTTP Header 与引擎内部透传格式</h3>
+        <h3>HTTP 请求头与引擎内部参数透传格式</h3>
         <pre id="scPayload"></pre>
       </div>
     </div>
   </section>
 
   <article class="card prose">
-    <h2>原理与工程设计说明</h2>
+    <h2>路由原理与工程设计</h2>
 
-    <h3>一、为什么单靠默认缓存路由撑不住 HBM 池化</h3>
-    <p>在多 Prefill 节点（如 2P、4P 到 128P）部署下，不改造路由直接开 HBM 池化会遇到三类常见故障：</p>
+    <h3>一、默认缓存路由在 HBM 池化场景下的局限</h3>
+    <p>在多 Prefill 节点部署（如 2P、4P 到 128P）中，直接启用 HBM 池化并沿用默认路由策略，可能出现以下三类问题。</p>
     <ul>
-      <li><strong><code>missing_tokens</code> 导致退化为盲路由</strong>：原有 <code>cache_aware</code> 策略通过 HTTP 调用引擎的 <code>/v1/chat/completions/render</code> 拿 token 序列。只要引擎未开启 <code>--enable-scale-out</code>（返回 403）或高并发下渲染超时（默认 5000ms），请求就会落入 <code>missing_tokens</code>，退化为纯最小负载派发。32 卡高压基线里这一比例高达 45.6%。</li>
-      <li><strong>冷前缀散写与多机负载倾斜</strong>：新系统提示词首次进入集群时，如果被随机打散到所有 Prefill 节点，同一段前缀会被重复计算并在多机 HBM 里留下多份副本；而如果归位策略缺少均衡约束，又可能把大部分长请求压到单台 Prefill（我们在实测中曾遇到两台 Prefill 负载极差达 41% 的情况），导致单机提前满盘淘汰。</li>
-      <li><strong>拥塞卸载后丢失热块位置</strong>：即便路由知道前缀在 P0，当 P0 过载而改派给空闲的 P1 时，P1 并不知道该找谁借 KV，只能向集群所有 Peer 广播 <code>probe</code>，在 1024 卡（128 个 Peer）规模下控制面开销不可接受。</li>
+      <li><strong><code>missing_tokens</code> 导致路由退化为无前缀感知路由</strong>。原有 <code>cache_aware</code> 策略通过 HTTP 调用引擎的 <code>/v1/chat/completions/render</code> 接口获取 token 序列。若引擎未启用 <code>--enable-scale-out</code>（返回 403），或高并发下请求渲染超时（默认 5000ms），Router 会将该请求计入 <code>missing_tokens</code>，仅按最小负载选择节点。在 32 卡高负载基线测试中，此类请求占比为 45.6%。</li>
+      <li><strong>冷前缀分散写入与节点负载倾斜</strong>。当使用同一新系统提示词的请求随机分发到多个 Prefill 节点时，各节点会重复计算相同前缀，并在各自的 HBM 中保存冗余副本。若前缀归位策略缺少负载均衡约束，大部分长请求可能集中到单个 Prefill 节点，导致该节点的 HBM 容量提前触顶并触发淘汰。实测中，两个 Prefill 节点之间的负载不均度曾达到 41%。</li>
+      <li><strong>拥塞卸载后未传递热点前缀块的缓存位置</strong>。即使 Router 已知 P0 缓存了目标前缀，当 P0 过载、请求改派至空闲的 P1 时，若未传递对端地址，P1 仍无法确定应从哪个 Prefill 节点的 HBM 读取 KV，只能向集群内所有 Peer 广播 <code>probe</code> 请求。在 1024 卡（128 个 Peer）规模下，全集群广播探测会产生较高的控制面开销。</li>
     </ul>
 
-    <h3>二、四项核心机制</h3>
+    <h3>二、前缀感知路由的四项核心机制</h3>
     <ol>
-      <li><strong>本地零 RPC 前缀键（<code>--local-prefix-keying</code>）</strong>：直接在 <code>vllm-router</code> 内部根据请求消息结构生成确定性的前缀哈希键，不再发 HTTP <code>/render</code> 请求。配合放宽 <code>--prefix-preparation-timeout-ms 30000</code> 兜底，实测 32 卡与 64 卡高压压测下 <code>missing_tokens</code> 均降至 <strong>0.0%</strong>。</li>
-      <li><strong>Rendezvous <code>Prefix-Home</code> 与均衡防倾斜</strong>：对未命中 Radix Tree 的冷前缀，基于前 N 个前缀块（<code>--prefix-home-tokens</code>）做 Rendezvous 哈希选出归属节点 Home。若 Home 负载未超过 <code>min_load + --prefix-home-load-slack</code>，请求直接归位至 Home，使相同冷前缀自然汇聚在单节点，减少 HBM 重复副本。同时在实机调优中把过激的 token 卸载阈值收敛为保守档（<code>balance_abs_threshold=64, balance_rel_threshold=1.5</code>）并补齐均衡约束，使多 Prefill 之间的请求吞吐极差从 ~41% 降到 <strong>2.5% 以内</strong>。</li>
-      <li><strong>拥塞卸载注入 <code>X-Peer-L1-Hint</code></strong>：当热点节点确实拥塞、路由决定卸载到空闲节点 P1 时，仅在发往 Prefill（或 Regular 混布节点）的请求头里写入 <code>X-Peer-L1-Hint: http://&lt;host&gt;:&lt;port&gt;[@&lt;dp_rank&gt;]</code>。vLLM V1 OpenAI 入口做长度（&le; 512B）和可打印字符校验后写入 <code>kv_transfer_params["peer_l1_hint"]</code>。PeerScheduler 收到后先向该地址发 <strong>1 次单播探测</strong>，命中即跳过对其余 Peer 的扇出。</li>
-      <li><strong>1024 卡两级 <code>Soft Cell</code> 软分域</strong>：面向百节点超节点，硬隔离分域在单域突发拥塞时会形成队列空转。Soft Cell 做两级 Rendezvous（先定 Home Cell，再定域内 Home 节点）：优先在同一高速互联域（HCCS Cell）内归位和卸载；整域过载时自动软溢出到健康 Cell，并通过 <code>--cross-cell-peer-l1-hint</code>（默认关闭）控制是否发跨 Cell Hint，防止跨机 RoCE 带宽被冲爆。</li>
+      <li><strong>本地前缀键生成（零 RPC，<code>--local-prefix-keying</code>）</strong>。<code>vllm-router</code> 根据请求消息结构在本地生成确定性的前缀哈希键，无需通过 HTTP 调用 <code>/render</code> 接口。同时将前缀准备超时配置调整为 <code>--prefix-preparation-timeout-ms 30000</code>。在 32 卡和 64 卡高负载压测中，<code>missing_tokens</code> 请求占比均降至 <strong>0.0%</strong>。</li>
+      <li><strong>基于 Rendezvous 哈希的 <code>Prefix-Home</code> 归位与负载均衡约束</strong>。对于未命中基数树（Radix Tree）的冷前缀，Router 根据前 N 个前缀块（<code>--prefix-home-tokens</code>）计算 Rendezvous 哈希，选出归属节点（Home）。若 Home 的负载未超过 <code>min_load + --prefix-home-load-slack</code>，则将请求路由至 Home，使相同冷前缀的请求集中到同一节点，减少 HBM 中的冗余副本。实机调优时，采用更保守的 token 负载卸载阈值（<code>balance_abs_threshold=64, balance_rel_threshold=1.5</code>），并完善负载均衡约束。多个 Prefill 节点之间的请求吞吐量不均度从 ~41% 降至 <strong>2.5% 以内</strong>。</li>
+      <li><strong>拥塞卸载触发 HBM 对端命中（<code>X-Peer-L1-Hint</code>）</strong>。当热点节点拥塞、Router 将请求改派至空闲节点 P1 时，仅向 Prefill 节点（或 Regular 混布节点）发送包含对端地址提示的请求头 <code>X-Peer-L1-Hint: http://&lt;host&gt;:&lt;port&gt;[@&lt;dp_rank&gt;]</code>。vLLM V1 OpenAI 接口入口校验请求头的长度（&le; 512B）及字符可打印性，校验通过后将提示值写入 <code>kv_transfer_params["peer_l1_hint"]</code>。PeerScheduler 优先向指定对端发起 <strong>1 次单播探测</strong>。若命中，则从对端 HBM 读取 KV，并跳过对其余 Peer 的扇出探测。</li>
+      <li><strong>1024 卡规模下的两级软分域（<code>Soft Cell</code>）</strong>。在包含上百个节点的超节点部署中，分域硬隔离可能导致拥塞域内的请求持续排队，而其他域仍有空闲资源。Soft Cell 采用两级 Rendezvous 哈希，先选择归属域（Home Cell），再选择域内归属节点。请求优先在同一高速互联域（HCCS Cell）内完成归位和拥塞卸载。整域过载时，请求自动溢出至有可用容量的其他域。配置项 <code>--cross-cell-peer-l1-hint</code>（默认关闭）控制是否发送跨域 Hint，以限制跨域对端 HBM 读取对 RoCE 带宽的占用。</li>
     </ol>
 
-    <h3>三、接口守卫与 URL 规范化细节</h3>
+    <h3>三、接口校验与 URL 规范化</h3>
     <table>
       <thead>
         <tr>
           <th style="width:24%">约束项</th>
-          <th>实现方式与原因</th>
+          <th>实现方式与设计依据</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>禁止自指</td>
-          <td>Router 在发请求前校验 <code>target_worker.url() == hint</code>，相等时直接剥离 Header，避免节点自己探测自己。</td>
+          <td>禁止 Hint 指向目标节点自身</td>
+          <td>Router 在转发请求前检查 <code>target_worker.url() == hint</code>。若条件成立，则移除对应请求头，避免目标节点向自身发起探测。</td>
         </tr>
         <tr>
-          <td>禁止发往 Decode</td>
-          <td>PD 分离转发路径上，发往 Decode 集群的请求永远不附带 <code>X-Peer-L1-Hint</code>，避免误触发 Decode 端跨机读逻辑。</td>
+          <td>禁止向 Decode 发送 Hint</td>
+          <td>在 Prefill 与 Decode 分离（PD 分离）部署中，Router 向 Decode 集群转发请求时不附带 <code>X-Peer-L1-Hint</code>，避免误触发 Decode 端的跨节点读取逻辑。</td>
         </tr>
         <tr>
           <td>保留 <code>@dp_rank</code></td>
-          <td>DP&gt;1 部署中多个 DP 进程共用同一宿主机端口时，<code>normalize_peer_http_url</code> 保留尾部 <code>@dp_rank</code>，确保反查到的 ZMQ 探测地址与目标 DP 进程一一对应。</td>
+          <td>在 DP&gt;1 的部署中，多个数据并行（DP）进程可能共用同一宿主机端口。<code>normalize_peer_http_url</code> 保留 URL 末尾的 <code>@dp_rank</code>，确保通过反向索引查询到的 ZMQ 探测地址与目标 DP 进程一一对应。</td>
         </tr>
       </tbody>
     </table>
 
     <div class="note">
-      <strong>实测效果：</strong>32 卡 1200s 压测中，开启本地前缀键与单播提示后，<code>missing_tokens</code> 从 45.6% 降至 0.0%，Peer-L1 探测总数减少 53.4%，探测 P50 延迟从 86.7ms 降至 36.7ms；64 卡全栈压测中，131 次带 Hint 命中全部实现 100% 跳过全集群广播。
+      <strong>实测结果</strong>　在 32 卡 1200s 压测中，启用本地前缀键生成和基于 Hint 的单播探测后，<code>missing_tokens</code> 请求占比从 45.6% 降至 0.0%，Peer-L1 探测总数减少 53.4%，探测延迟 P50 从 86.7ms 降至 36.7ms。在 64 卡全栈压测中，131 次基于 Hint 的 HBM 对端命中均跳过了全集群广播探测，跳过率为 100%。
     </div>
   </article>
 </div>
@@ -151,70 +151,70 @@
   var SCENARIOS = [
     {
       id: "shed",
-      tab: "1. 拥塞卸载 + Hint 单播",
-      title: "P0 命中长前缀但队列过载：卸载到 P1，同时附带 X-Peer-L1-Hint 触发单播借用",
-      desc: "vllm-router 通过 --local-prefix-keying 本地零延迟提取前缀，发现 Radix Tree 命中 P0@0（load=18 过载），改派给空闲的 P1@1（load=2），并注入 X-Peer-L1-Hint: http://prefill-0:19271@0。P1 收到后先单播 probe P0，命中后直接通过 HCCS 拉取 KV，跳过其余全部 Peer。",
-      metrics: ["RPC 探测: 1 次单播 (100% 跳广播)", "missing_tokens: 0.0%", "探测 P50 延迟: -57.7%"],
+      tab: "1. HBM 对端命中（Peer-L1）",
+      title: "拥塞卸载触发 HBM 对端命中：P1 根据 X-Peer-L1-Hint 单播探测 P0",
+      desc: "vllm-router 通过 --local-prefix-keying 在本地生成前缀键，无需 RPC。Radix Tree 查询结果显示 P0@0 缓存了目标长前缀，但该节点已过载（load=18）。Router 将请求改派至空闲的 P1@1（load=2），并写入请求头 X-Peer-L1-Hint: http://prefill-0:19271@0。P1 优先向 P0 发起单播探测，命中后通过 HCCS 读取 P0 HBM 中的 KV，跳过对其余 Peer 的扇出探测。",
+      metrics: ["RPC 探测：1 次单播（100% 跳过广播探测）", "missing_tokens: 0.0%", "探测延迟 P50：-57.7%"],
       payload: "POST http://prefill-1:19271/v1/chat/completions\nX-Peer-L1-Hint: http://prefill-0:19271@0\n\n# vLLM V1 OpenAI Entrypoint 透传:\nrequest.kv_transfer_params['peer_l1_hint'] = 'http://prefill-0:19271@0'\n\n# PeerScheduler._probe():\nhint_probe_total += 1 -> unicast probe P0@0 -> HIT -> hint_fanout_skipped += 1",
-      p0Load: "load=18 (拥塞)", p1Load: "load=2 (选中目标)", p2Load: "load=6 (Cell-1)",
+      p0Load: "load=18 (拥塞)", p1Load: "load=2 (卸载目标)", p2Load: "load=6 (Cell-1)",
       p0Style: "amber", p1Style: "green", p2Style: "muted",
       arrows: [
         { d: "M 225 110 L 375 180", color: "#2563eb", label: "HTTP + X-Peer-L1-Hint: P0@0", lx: 245, ly: 162 },
-        { d: "M 495 150 L 495 106", color: "#d97706", label: "1x 单播 Probe + HCCS Pull", lx: 505, ly: 132 },
-        { d: "M 615 185 L 725 185", color: "#059669", label: "跳过 P2/P3 广播 (0 RPC)", lx: 622, ly: 175, dashed: false, faint: true }
+        { d: "M 495 150 L 495 106", color: "#d97706", label: "1 次单播探测 + HCCS 读取", lx: 505, ly: 132 },
+        { d: "M 615 185 L 725 185", color: "#059669", label: "跳过广播 (0 RPC)", lx: 622, ly: 175, dashed: false, faint: true }
       ]
     },
     {
       id: "home",
-      tab: "2. 冷未命中 Prefix-Home 归位",
-      title: "冷前缀未命中 Radix Tree：按 Rendezvous 哈希归位，同类前缀自然汇聚",
-      desc: "系统提示词首次出现或冷启动时，Router 按前 N 个前缀块计算 Rendezvous 哈希得到 Home=P0@0。在负载未超过 min_load + slack 时直接归位到 P0，避免把同一热点前缀散写到所有 Prefill 节点造成 HBM 重复副本。",
-      metrics: ["决策结果: outcome='prefix_home'", "多机负载极差: < 2.5%", "Hint 抑制: target == home 不自指"],
-      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（target == home 时自动剥离）\n\n# Router Metrics:\nvllm_router_prefix_home_decisions_total{outcome='home'} += 1\nvllm_router_peer_l1_hint_emitted_total += 0",
-      p0Load: "load=4 (Home 归位)", p1Load: "load=3 (空闲)", p2Load: "load=5 (Cell-1)",
+      tab: "2. 冷前缀归位（Prefix-Home）",
+      title: "冷前缀未命中 Radix Tree 时，通过 Rendezvous 哈希选择归属节点",
+      desc: "系统提示词首次出现或集群冷启动时，Router 根据前 N 个前缀块计算 Rendezvous 哈希，确定归属节点 Home=P0@0。若 P0 的负载未超过 min_load + slack，则将请求直接路由至 P0，使相同前缀的请求集中到同一节点，减少多个 Prefill 节点 HBM 中的冗余副本。",
+      metrics: ["路由决策：outcome='prefix_home'", "节点间负载不均度：< 2.5%", "自指校验：target == home 时不发送 Hint"],
+      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（target == home 时自动移除）\n\n# Router Metrics:\nvllm_router_prefix_home_decisions_total{outcome='home'} += 1\nvllm_router_peer_l1_hint_emitted_total += 0",
+      p0Load: "load=4 (归属节点)", p1Load: "load=3 (空闲)", p2Load: "load=5 (Cell-1)",
       p0Style: "green", p1Style: "muted", p2Style: "muted",
       arrows: [
-        { d: "M 225 90 L 375 78", color: "#059669", label: "Rendezvous Home 归位 → P0@0", lx: 245, ly: 72 }
+        { d: "M 225 90 L 375 78", color: "#059669", label: "前缀归位 → P0@0", lx: 245, ly: 72 }
       ]
     },
     {
       id: "hit",
-      tab: "3. 正常前缀命中（零搬运）",
-      title: "Radix Tree 命中 P0 且负载健康：本地 HBM 直接复用，零跨机搬运",
-      desc: "成本最低的默认路径。P0@0 持有热前缀且队列未过载，请求直接发往 P0@0，本地 HBM 直接复用，不触发跨机探测或数据传输。",
-      metrics: ["跨机网络搬运: 0 B", "决策结果: outcome='prefix_hit'", "端到端开销: 最低"],
-      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 无 X-Peer-L1-Hint（本机 HBM 直接命中）\n\n# Router Metrics:\nvllm_router_prefix_routing_decisions_total{outcome='prefix_hit'} += 1",
+      tab: "3. 本地 HBM 命中",
+      title: "Radix Tree 命中 P0 且负载未超阈值：复用本地 HBM 中的 KV",
+      desc: "P0@0 已缓存目标热点前缀且队列未过载。Router 将请求直接路由至 P0@0，由该节点复用本地 HBM 中的 KV，无需跨节点探测或 KV 传输。该路径的端到端开销最低。",
+      metrics: ["跨节点 KV 传输量：0 B", "路由决策：outcome='prefix_hit'", "端到端开销：最低"],
+      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（本地 HBM 命中）\n\n# Router Metrics:\nvllm_router_prefix_routing_decisions_total{outcome='prefix_hit'} += 1",
       p0Load: "load=5 (本地命中)", p1Load: "load=4", p2Load: "load=6",
       p0Style: "blue", p1Style: "muted", p2Style: "muted",
       arrows: [
-        { d: "M 225 90 L 375 78", color: "#2563eb", label: "本地 Prefix Hit → P0@0", lx: 255, ly: 72 }
+        { d: "M 225 90 L 375 78", color: "#2563eb", label: "本地命中 → P0@0", lx: 255, ly: 72 }
       ]
     },
     {
       id: "cell",
-      tab: "4. 1024 卡 Soft Cell 溢出",
-      title: "Home Cell-0 整域过载：软溢出至 Cell-1，按策略抑制跨域 Hint 保护带宽",
-      desc: "两级 Rendezvous 先定位 Home Cell-0。当 Cell-0 内所有节点都处于满载时，自动软溢出到健康域 Cell-1 的 P2，避免硬隔离导致的排队卡死；同时由 --cross-cell-peer-l1-hint（默认 false）抑制跨 Cell 借用，防止 RoCE 跨域链路拥塞。",
-      metrics: ["域内 HCCS: 允许 Hint 借用", "跨域 RoCE: 默认抑制 Hint", "可用性: 无单域死锁"],
-      payload: "# Cell-0 (P0, P1) 均满载 -> 软溢出到 Cell-1 (P2)\nPOST http://prefill-2:19271/v1/chat/completions\n# --cross-cell-peer-l1-hint=false -> 不发跨 Cell Hint\n# 若显式开启，仅当可复用块数 >= 阈值且限流放行才跨域读取",
-      p0Load: "load=24 (Cell-0 满载)", p1Load: "load=22 (Cell-0 满载)", p2Load: "load=3 (Cell-1 接管)",
+      tab: "4. 1024 卡 Soft Cell 跨域溢出",
+      title: "归属域 Cell-0 整域过载：请求溢出至 Cell-1，按策略限制跨域 Hint",
+      desc: "Router 通过两级 Rendezvous 哈希选择归属域和域内节点。归属域 Cell-0 的所有节点均满载时，请求自动溢出至 Cell-1 中有可用容量的 P2，避免因分域硬隔离而持续排队。--cross-cell-peer-l1-hint（默认 false）控制是否发送跨域 Hint，以限制跨域对端 HBM 读取对 RoCE 链路带宽的占用。",
+      metrics: ["域内 HCCS：允许基于 Hint 的对端 HBM 读取", "跨域 RoCE：默认不发送 Hint", "可用性：支持整域过载时跨域调度"],
+      payload: "# Cell-0 (P0, P1) 均满载 -> 请求溢出至 Cell-1 (P2)\nPOST http://prefill-2:19271/v1/chat/completions\n# --cross-cell-peer-l1-hint=false -> 不发送跨域 Hint\n# 若显式启用，仅在可复用块数 >= 阈值且通过限流校验时读取跨域对端 HBM",
+      p0Load: "load=24 (Cell-0 满载)", p1Load: "load=22 (Cell-0 满载)", p2Load: "load=3 (溢出目标)",
       p0Style: "red", p1Style: "red", p2Style: "purple",
       arrows: [
-        { d: "M 225 130 Q 430 285 725 190", color: "#7c3aed", label: "Soft Cell 溢出 → Cell-1 P2（默认抑制跨 Cell Hint）", lx: 365, ly: 266 }
+        { d: "M 225 130 Q 430 285 725 190", color: "#7c3aed", label: "跨域溢出 → Cell-1 P2（默认无跨域 Hint）", lx: 365, ly: 266 }
       ]
     },
     {
       id: "guard",
-      tab: "5. 安全契约：防自指与禁发 Decode",
-      title: "双端接口守卫：剥离自指、禁止发往 Decode、忽略非法 Header",
-      desc: "Router 与 vLLM V1 共同执行三条边界检查：target.url() 等于 hint 时剥离；Decode 转发路径绝不附带 Hint；OpenAI 入口忽略超过 512B 或包含控制字符的值，且不覆盖请求体原有的其他 kv_transfer_params 字段。",
-      metrics: ["Decode 转发: 强制无 Hint", "自指拦截: target == hint -> drop", "入口校验: <=512B 且可打印字符"],
-      payload: "# Router 校验: hint == target -> 剥离; Decode 转发 -> 禁止注入\n# vLLM V1 入口校验:\nif raw_hint and len(raw_hint) <= 512 and raw_hint.isprintable():\n    kv_transfer_params.setdefault('peer_l1_hint', raw_hint)",
-      p0Load: "P0@0 (自指已拦截)", p1Load: "Decode 集群 (不发 Hint)", p2Load: "无越界探测",
+      tab: "5. Hint 自指校验与 Decode 转发限制",
+      title: "Router 与引擎入口校验：移除自指 Hint、限制 Decode 转发并过滤无效请求头",
+      desc: "Router 在 target.url() 等于 hint 时移除对应请求头，向 Decode 转发请求时不附带 Hint。vLLM V1 OpenAI 接口入口忽略长度超过 512B 或包含不可打印字符的提示值。写入有效提示值时，保留 kv_transfer_params 中已有的字段及其取值。",
+      metrics: ["Decode 转发：不附带 Hint", "自指校验：target == hint -> drop", "入口校验：长度 <=512B 且字符均可打印"],
+      payload: "# Router 校验: hint == target -> 移除请求头; Decode 转发 -> 禁止注入\n# vLLM V1 入口校验:\nif raw_hint and len(raw_hint) <= 512 and raw_hint.isprintable():\n    kv_transfer_params.setdefault('peer_l1_hint', raw_hint)",
+      p0Load: "P0@0 (已移除自指 Hint)", p1Load: "Decode 集群 (无 Hint)", p2Load: "未触发额外探测",
       p0Style: "blue", p1Style: "red", p2Style: "muted",
       arrows: [
-        { d: "M 225 90 L 375 78", color: "#059669", label: "自指已剥离 (Clean Request)", lx: 248, ly: 72 },
-        { d: "M 225 120 L 375 185", color: "#dc2626", label: "Decode 请求禁止携带 Hint", lx: 245, ly: 175 }
+        { d: "M 225 90 L 375 78", color: "#059669", label: "已移除自指 Hint", lx: 248, ly: 72 },
+        { d: "M 225 120 L 375 185", color: "#dc2626", label: "Decode 请求无 Hint", lx: 245, ly: 175 }
       ]
     }
   ];
@@ -259,10 +259,10 @@
       '<text x="36" y="106" fill="#64748b" font-size="11.5">• --local-prefix-keying (0 RPC)</text>' +
       '<text x="36" y="126" fill="#64748b" font-size="11.5">• Radix Tree + Prefix-Home</text>' +
       '<text x="36" y="146" fill="#64748b" font-size="11.5">• Soft Cell 两级 Rendezvous</text>' +
-      '<text x="36" y="166" fill="#2563eb" font-size="11.5" font-weight="700">• 注入 X-Peer-L1-Hint</text>' +
+      '<text x="36" y="166" fill="#2563eb" font-size="11.5" font-weight="700">• 按需注入 X-Peer-L1-Hint</text>' +
 
       '<rect x="355" y="16" width="278" height="225" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
-      '<text x="368" y="34" fill="#64748b" font-size="11" font-weight="700">Cell-0（同超节点 HCCS 域）</text>' +
+      '<text x="368" y="34" fill="#64748b" font-size="11" font-weight="700">Cell-0（域内 HCCS）</text>' +
 
       '<rect x="375" y="46" width="240" height="60" rx="10" fill="' + c0.fill + '" stroke="' + c0.stroke + '" stroke-width="2"/>' +
       '<text x="392" y="72" fill="currentColor" font-size="13.5" font-weight="700">Prefill P0@0 (:19271@0)</text>' +
@@ -273,13 +273,13 @@
       '<text x="392" y="198" fill="' + c1.stroke + '" font-size="11.5" font-weight="700">' + sc.p1Load + '</text>' +
 
       '<rect x="705" y="110" width="195" height="130" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
-      '<text x="718" y="128" fill="#64748b" font-size="11" font-weight="700">Cell-1（跨机 RoCE 域）</text>' +
+      '<text x="718" y="128" fill="#64748b" font-size="11" font-weight="700">Cell-1（跨域 RoCE）</text>' +
       '<rect x="725" y="148" width="156" height="72" rx="10" fill="' + c2.fill + '" stroke="' + c2.stroke + '" stroke-width="2"/>' +
       '<text x="738" y="176" fill="currentColor" font-size="13" font-weight="700">Prefill P2@0</text>' +
       '<text x="738" y="196" fill="' + c2.stroke + '" font-size="11.5" font-weight="700">' + sc.p2Load + '</text>' +
 
       arrowSvg +
-      '<text x="20" y="310" fill="#64748b" font-size="11.5">契约说明：normalize_peer_http_url 保留 @dp_rank，使 Router worker.url() 与 PeerScheduler 反向索引精确匹配。</text>';
+      '<text x="20" y="310" fill="#64748b" font-size="11.5">URL 规范化时，normalize_peer_http_url 保留 @dp_rank，确保 Router 的 worker.url() 与 PeerScheduler 反向索引匹配。</text>';
 
     document.getElementById("scTitle").textContent = sc.title;
     document.getElementById("scDesc").textContent = sc.desc;
