@@ -152,7 +152,7 @@
     <ul>
       <li><strong>请求入口与 Prefill 侧（01 / 02 / 03 / 08）</strong>：涵盖前缀亲和路由与对端提示（01）、Exclusive 策略与 L2 三级水位控制（02）、冷数据扫描下的会话保护（03），以及保证前缀完整性的叶子块优先淘汰和常驻、按需两种 Pin 模式（08）。</li>
       <li><strong>Decode 与分层存储侧（04 / 05 / 06）</strong>：涵盖 Decode 闲置 KV 复用与异构张量布局重排（04）、驱逐前（Pre-Eviction）四级过滤卸载与进程生命周期解耦（05），以及 Decode 本地 135 GiB Host DRAM 共享读取与稀疏分层存储适配（06）。</li>
-      <li><strong>规模扩展与实测验证（07 / 09）</strong>：涵盖 1024 卡规模下的目录分片容错与块级故障恢复（07），以及不同部署规模的实测对比方法与 9 个典型缺陷的定位方法（09）。</li>
+      <li><strong>规模扩展与实测验证（07 / 09）</strong>：涵盖 1024 卡规模下的目录分片容错与块级故障恢复（07），以及多规模实测数据对比、56 卡 3P1D 部署下的 KV 冗余分析与 32 卡按需前沿模式的性能及三维去重对比（09）。</li>
     </ul>
 
     <div class="note">
@@ -227,7 +227,7 @@
       desc: "在 1024 卡（128 个 Peer）规模下，路由采用两级 Soft Cell 分域机制，优先在域内调度，整域拥塞时允许请求跨分域溢出。目录通过一致性哈希划分为 8 个分片。单个分片网络中断时，仅对应的 1/8 键空间采用保守写回策略，其余 7/8 继续采用 Exclusive 策略。PlacementTable 通过 O(1) 剪枝将冷查询开销降至 0 RPC。若 DMA 操作结果不确定，则仅隔离受影响的物理块，并回退至本地重算。",
       metrics: ["128-Peer 冷查询: 0 RPC（4.97ms）", "单分片网络中断: 100% HTTP 200", "恢复后热点读取加速比: 2.1x"],
       layers: "涉及 Soft Cell 分域调度、ShardedDirectory 分片容错、PlacementTable 查询剪枝、基于 max_active_grant_ms 的租约回收与 PeerQuarantine 故障隔离。",
-      links: [["07 1024 卡高可用", "07_superpod_1024_ha.html"], ["09 实测与排障", "09_benchmark_and_production_pitfalls.html"]],
+      links: [["07 1024 卡高可用", "07_superpod_1024_ha.html"], ["09 实测与 KV 冗余分析", "09_benchmark_and_production_pitfalls.html"]],
       hl: ["router", "dir", "l2"],
       arrows: [
         { d: "M 130 170 L 130 292", color: "#dc2626", label: "单分片失联，1/8 键空间保守写回" },

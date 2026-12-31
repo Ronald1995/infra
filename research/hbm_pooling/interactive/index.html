@@ -113,7 +113,7 @@
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="00_overall_architecture.html">打开总体方案 →</a>
-      <a class="btn" href="09_benchmark_and_production_pitfalls.html">实测数据与故障排查</a>
+      <a class="btn" href="09_benchmark_and_production_pitfalls.html">实测数据与 KV 冗余分析</a>
     </div>
   </section>
 
@@ -288,7 +288,7 @@
     { num: "06", badge: "DRAM 分层", cls: "b-purple", title: "Decode 本地 Host DRAM 共享读取与稀疏分层适配", desc: "分 5 步展示双存储域门控下的共享读取流程。Prefill 通过 RDMA 直接读取 Decode 本地 135 GiB Host DRAM 中的 KV 数据，无需经过 Decode NPU。", demo: "06_dram_tier_borrowing.html", doc: "../06_hisparse_decoupled_tier_adapter.md" },
     { num: "07", badge: "1024 卡高可用", cls: "b-red", title: "分片目录故障隔离、O(1) 剪枝与块级自动恢复", desc: "模拟目录分片断网、128-Peer 冷缓存查询、读取进程强制终止与 DMA 异常，查看故障影响范围、隔离机制及自动恢复流程。", demo: "07_superpod_1024_ha.html", doc: "../07_superpod_1024_scalability_and_reliability.md" },
     { num: "08", badge: "淘汰与 Pin 模式", cls: "b-cyan", isNew: true, title: "前缀安全淘汰与两种 Pin 驻留模式", desc: "对比误淘汰父前缀块导致的前缀断链（Prefix Hole-Punching）与叶节点优先淘汰，查看常驻 Pin（Demote 保留哈希）和无常驻 Pin 的驱逐前沿按需 Pin 模式。", demo: "08_prefix_safe_eviction_and_pin_modes.html", doc: "" },
-    { num: "09", badge: "实验与排障", cls: "b-green", isNew: true, title: "多规模实测数据与 9 个关键缺陷分析", desc: "汇总 32 卡、64 卡、闭环多轮对话与 1024 卡仿真的对照数据，分析实机测试发现的 9 个关键系统缺陷及其根因。", demo: "09_benchmark_and_production_pitfalls.html", doc: "" }
+    { num: "09", badge: "实测与 KV 冗余分析", cls: "b-green", isNew: true, title: "多规模实测数据与 KV 冗余分析看板", desc: "汇总 32 卡、56 卡、64 卡实测数据以及闭环多轮对话与 1024 卡仿真结果，分析 56 卡 3P1D 部署下的 KV 冗余，展示 32 卡按需前沿模式的性能表现与三维去重对比。", demo: "09_benchmark_and_production_pitfalls.html", doc: "" }
   ];
 
   var isWeb = (location.protocol === "http:" || location.protocol === "https:");

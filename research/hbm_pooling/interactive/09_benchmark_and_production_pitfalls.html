@@ -3,70 +3,110 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>09 · 多规模基准测试与关键系统缺陷分析</title>
+<title>09 · 多规模实机验证与 KV 冗余分析看板</title>
 <style>
   :root {
-    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --surface-3: #e2e8f0; --border: #cbd5e1;
     --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
     --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
     --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+    --cyan: #0891b2; --cyan-soft: #ecfeff; --shadow: 0 2px 10px rgba(15,23,42,.05);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
       --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
       --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
       --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+      --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
     }
   }
   [data-theme="dark"] {
-    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
     --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
     --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
     --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 18px 56px; }
   .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
-  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s, color .15s; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
   h1 { margin: 0 0 6px; font-size: 21px; }
-  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
-  .panel h2.sim-h { margin: 0 0 10px; font-size: 15.5px; }
+  .sub { margin: 0 0 18px; font-size: 13.5px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow); }
+
+  /* Primary scenario tabs */
   .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .tab-btn { appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 8px 13px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; }
+  .tab-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tab-btn.active { border-color: var(--accent); background: var(--accent); color: #ffffff; }
 
-  .bars { display: grid; gap: 10px; margin: 12px 0 16px; }
-  .bar-item { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-  .bar-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
-  .track { height: 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; margin-bottom: 4px; }
-  .fill { height: 100%; border-radius: 999px; transition: width .25s; }
-  .bar-sub { font-size: 12px; color: var(--muted); }
+  .summary-bar { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
 
-  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12.5px; }
-  th, td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
-  th { background: var(--surface-2); font-weight: 700; }
+  /* KPI cards */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin-bottom: 16px; }
+  .kpi-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 900px) { .kpi-grid, .kpi-grid.cols-3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .kpi-card { background: var(--surface-2); border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 10px; padding: 12px 14px; }
+  .kpi-card.t-green { border-top-color: var(--green); }
+  .kpi-card.t-blue { border-top-color: var(--accent); }
+  .kpi-card.t-purple { border-top-color: var(--purple); }
+  .kpi-card.t-amber { border-top-color: var(--amber); }
+  .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 18px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .kpi-card.t-green .kpi-val { color: var(--green); }
+  .kpi-card.t-blue .kpi-val { color: var(--accent); }
+  .kpi-card.t-purple .kpi-val { color: var(--purple); }
+  .kpi-card.t-amber .kpi-val { color: var(--amber); }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 
-  .pit-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; }
-  @media (max-width: 780px) { .pit-grid { grid-template-columns: 1fr; } }
-  .pit-list { display: flex; flex-direction: column; gap: 7px; }
-  .pit-btn { text-align: left; width: 100%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 8px; padding: 9px 11px; cursor: pointer; font-size: 12.5px; }
-  .pit-btn:hover, .pit-btn.active { border-color: var(--accent); background: var(--accent-soft); }
-  .pit-btn strong { display: block; font-size: 13px; }
-  .pit-detail { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-size: 13px; }
-  .pit-detail h3 { margin: 0 0 8px; font-size: 15px; }
-  .pit-kv { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-top: 8px; }
-  .pit-kv strong { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+  /* Sub-view & toggle bars */
+  .subview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
+  .subview-btn { appearance: none; border: 1px solid transparent; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .15s; }
+  .subview-btn:hover { color: var(--text); background: var(--surface); }
+  .subview-btn.active { background: var(--surface); color: var(--accent); border-color: var(--border); box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+
+  .toggle-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12.5px; color: var(--muted); }
+  .toggle-pill { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .toggle-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .toggle-pill.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+  /* Tables */
+  .tbl-title { margin: 14px 0 6px; font-size: 14px; font-weight: 700; color: var(--text); }
+  .tbl-title:first-child { margin-top: 2px; }
+  .tbl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface); }
+  th, td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: middle; line-height: 1.5; }
+  th:last-child, td:last-child { border-right: none; }
+  tr:last-child td { border-bottom: none; }
+  thead th { background: var(--surface-2); font-weight: 700; white-space: nowrap; position: sticky; top: 0; }
+  tbody tr:hover td { background: var(--accent-soft); }
+  tr.sec-row td { background: var(--surface-2); font-weight: 700; color: var(--accent); font-size: 12.5px; padding: 7px 10px; }
+  tr.sec-row:hover td { background: var(--surface-2); }
+  tr.row-hl td { background: var(--green-soft); }
+  tr.row-hl:hover td { background: var(--green-soft); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hl-green { color: var(--green); font-weight: 700; }
+  .hl-blue { color: var(--accent); font-weight: 700; }
+  .hl-amber { color: var(--amber); font-weight: 700; }
+  .strong { font-weight: 700; }
+
+  .view-note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.65; }
 
   .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
-  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
-  .prose p { margin: 0 0 10px; font-size: 14px; }
-  .prose ul { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .prose h3 { margin: 16px 0 8px; font-size: 14.5px; }
+  .prose p { margin: 0 0 10px; font-size: 13.5px; }
+  .prose ul { margin: 0 0 12px; padding-left: 20px; font-size: 13.5px; }
   .prose li { margin-bottom: 6px; }
-  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
-  .note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .note { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -80,48 +120,55 @@
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
-  <h1>09 · 多规模基准测试与关键系统缺陷分析</h1>
-  <p class="sub">汇总 64 卡真实模型权重测试、32 卡 1200s 长时间稳态压测、闭环多轮对话测试与 1024 卡仿真四组验证结果，并按系统层级归纳实机压测发现的 9 个典型缺陷及其修复方法。</p>
+  <h1>09 · 多规模实机验证与 KV 冗余分析看板</h1>
+  <p class="sub">集中呈现 6 组同口径最佳实测对照与分域 KV 重复统计，支持按测试场景、表格维度与统计窗口自由切换。</p>
 
   <section class="panel">
-    <h2 class="sim-h">A. 多规模基准测试结果（按测试场景切换）</h2>
     <div class="tabs" id="benchTabs"></div>
-    <div id="benchSummary" style="font-size:13.5px;color:var(--muted);margin-bottom:10px"></div>
-    <div class="bars" id="benchBars"></div>
-    <div style="overflow-x:auto" id="benchTable"></div>
-  </section>
-
-  <section class="panel">
-    <h2 class="sim-h">B. 实机压测发现的 9 个典型缺陷及其定位与修复</h2>
-    <div class="tabs" id="pitFilters"></div>
-    <div class="pit-grid">
-      <div class="pit-list" id="pitList"></div>
-      <div class="pit-detail" id="pitDetail"></div>
-    </div>
+    <div class="summary-bar" id="benchSummary"></div>
+    <div class="kpi-grid" id="benchKpis"></div>
+    <div class="subview-bar" id="subViewBar" style="display:none"></div>
+    <div class="toggle-bar" id="toggleBar" style="display:none"></div>
+    <div id="tableWrap"></div>
+    <div class="view-note" id="viewNote" style="display:none"></div>
   </section>
 
   <article class="panel prose">
-    <h2>实验方法与适用边界</h2>
-
-    <h3>一、生产轨迹回放与闭环生成测试的适用范围</h3>
-    <p>仅使用生产轨迹回放评估缓存优化，可能导致评测结果偏离实际运行情况。标准多轮回放语料中，第二轮输入拼接的上一轮回复来自固定历史文本，其 token 序列的哈希值通常与当前 Decode 进程实时生成的序列不一致。因此，回放测试适合评估 <strong>Prefill 侧 HBM 池化、前缀亲和路由、Exclusive 模式下的内存节省与长时间稳态下的缓存淘汰行为</strong>。要量化 <strong>Decode 闲置 KV 复用（Decode Lending）、Decode 本地 Host DRAM 共享读取与 <code>dl2:</code> 卸载</strong> 的实际收益，需采用闭环多轮基准测试，将 Decode 实际返回的 <code>token_ids</code> 原样拼接到下一轮输入中。</p>
-
-    <h3>二、两阶段控制变量实验（先关闭去重 GC，再进行单变量消融）</h3>
-    <p>在长时间稳态压测中，HBM 淘汰顺序、对端 HBM 复用与高水位下的 L2 冗余副本主动回收（去重 GC）会相互影响。若同时调整多项配置，出现指标波动时，难以区分本地 L1 前缀淘汰顺序异常与 L2 副本误回收引发的反复写回。后续 32 卡与 64 卡对照实验均采用以下两阶段控制变量流程。</p>
+    <h2>测试口径与客观边界说明</h2>
+    <h3>一、轨迹回放与闭环生成</h3>
+    <p>两种测试方法分别用于验证固定请求负载下的缓存行为和真实生成过程中的跨轮复用能力。</p>
     <ul>
-      <li><strong>第一阶段（关闭 L2 冗余副本主动回收）</strong>：验证本地 L1 的前缀安全淘汰顺序、HBM 对端命中（Peer-L1）与重复块写入跳过机制，确认共享 L2 的 CPU DRAM 配额减半后，HBM 池化方案仍可稳定运行。</li>
-      <li><strong>第二阶段（仅开启阈值为 0.78/0.65 的内部前缀块冗余副本回收）</strong>：第一阶段验证通过后，保持其余配置不变，开启 L2 冗余副本主动回收，单独评估该机制将 L2 被动 LRU 淘汰次数降至接近 0 的效果。</li>
+      <li>轨迹回放固定请求内容与到达顺序，便于对比 Prefill 池化前后的前缀命中、容量占用、重复副本与淘汰行为。</li>
+      <li>闭环真实生成将上一轮输出纳入后续请求，保留 Decode 产生 KV、释放闲置容量及跨轮复用的实际过程，用于验证 Decode 闲置 KV 复用与 dl2: 卸载效果。</li>
+      <li>不同测试方法下的命中率、吞吐和时延应在各自对照组内比较。</li>
     </ul>
 
-    <h3>三、已知运行限制与待验证项</h3>
+    <h3>二、KV 重复统计口径</h3>
+    <p>重复容量统计需要区分各存储层之间的重叠量与全集群去重后的净冗余。</p>
     <ul>
-      <li><strong>高并发下的底层通信算子超时</strong>：64 卡配置下，当 <code>c=240</code> 且最大输入长度达到 734k tokens 时，基线组（关闭 Peer-L1）与开启组均在运行 163–202 秒时触发同一底层 MoE 通信算子超时。在 <code>c=160</code> 的压测中，系统完成 593/593 个请求，错误数为 0。对照结果表明，该超时与底层通信算子的运行限制有关，未观察到 HBM 池化引入的额外超时。</li>
-      <li><strong>关闭本地 Host DRAM 分层时的量化缩放因子布局一致性</strong>：关闭 Decode 本地 Host DRAM 分层并使用低比特 KV 缓存时，需确保 Prefill 与 Decode 两端的 <code>scale_cache</code> 注册层列表一致，否则跨节点读取会因缺少对应的量化缩放因子层而报错。</li>
-      <li><strong>稀疏注意力模型权重的实机验证</strong>：采用大页内存的本地 Host DRAM 分层适配器（135 GiB/rank）已在加载真实模型权重的 64 卡集群上完成全部验收测试。稀疏注意力专用适配器与 BF16/FP8 编解码器已完成写屏障、热缓存保护及比特级一致性单元测试，待稀疏注意力模型权重就绪后，将按相同标准进行实机验收。</li>
+      <li>56 卡 3P1D 中，P_HBM∩DRAM 与 D_HBM∩DRAM 均包含三副本重叠部分。两项不可直接相加，计算全集群净冗余时需扣除重复计入的三副本交集。</li>
+      <li>32 卡三维去重采用 5–20 min 稳态均值，核心对比指标为 MC_exclusive_cold 与 Cluster_Unique_KV。</li>
+      <li>MC_exclusive_cold 衡量 Mooncake 独占的冷 KV 容量，Cluster_Unique_KV 衡量全集群跨存储层去重后的唯一 KV 总量。</li>
     </ul>
 
+    <h3>三、按需前沿模式的收益与命中率边界</h3>
+    <p>在 200 GiB（-50% L2）配置下，按需前沿模式的吞吐、时延及 L2 独占冷容量均优于 400 GiB 基线，稳态总命中率仍低于基线。</p>
+    <ul>
+      <li>相对 400 GiB 基线，吞吐 +73%～+96%，TTFT -46%～-52%，ITL P99 -88%。</li>
+      <li>L2 独占冷容量为 127.4 vs 125.2 GiB。</li>
+      <li>稳态总命中率为 68.3%–72.1%，400 GiB 基线为 79.8%，仍有 7–11 个百分点的提升空间。</li>
+      <li>后续优化重点为消除高并发下的零命中回退，并进一步降低 L2 淘汰次数。</li>
+    </ul>
+
+    <h3>四、实机运行与验收边界</h3>
+    <p>当前实机结论受并发规模、底层通信算子、量化配置及权重类型限制。</p>
+    <ul>
+      <li>64 卡超高并发下仍存在底层 MoE 通信算子超时边界。已验证 c=160 时 593/593 请求零错，更高并发的稳定性仍需单独验证。</li>
+      <li>关闭本地 DRAM 分层时，需确保量化缩放因子对齐，避免 KV 复用过程中出现数值偏差。</li>
+      <li>稀疏注意力专用权重仍待实机验收，现有测试结论不直接外推至该权重配置。</li>
+    </ul>
     <div class="note">
-      <strong>架构参考：</strong>各模块的职责及协作机制详见 <a href="00_overall_architecture.html">00 · 总体方案</a>。
+      <strong>架构参考：</strong>各模块的职责边界与端到端数据流详见 <a href="00_overall_architecture.html">00 · 总体方案</a>。
     </div>
   </article>
 </div>
@@ -129,147 +176,3002 @@
 <script>
 (function() {
   var BENCHES = [
-    {
-      tab: "1. 64 卡真实模型权重全栈对照测试",
-      summary: "在 8 节点 64 卡集群上加载真实模型权重。Prefill 采用 DP4/PCP8/EP32，HBM 池容量约为 644 GiB。Decode 采用 DP8/TP4/EP32，配置 135 GiB/rank 本地 Host DRAM。使用相同的长上下文多轮基准，在 c=240 下对比三组配置。",
-      bars: [
-        { name: "共享 L2 的 CPU DRAM 配额", val: "544 GiB -> 265.6 GiB (-51.2%)", pct: 48.8, color: "#059669", sub: "基线组实测峰值占用为 478.6 GiB，发生 4 次被动 LRU 淘汰（181.6 GiB）。开启 HBM 池化后，64 卡实测占用为 0.00 GiB，被动 LRU 淘汰次数为 0。" },
-        { name: "首 token 延迟（TTFT）P99", val: "102.51 s -> 77.74 s (-24.2%)", pct: 75.8, color: "#2563eb", sub: "全栈优化组的 HBM 对端命中（Peer-L1）累计为 8.69M tokens。使用 Router Hint 的 131/131 次探测均跳过广播探测，跳过率为 100%。" },
-        { name: "Decode 相邻 token 间延迟（ITL）P50", val: "11.64 ms -> 11.54 ms (-0.9%)", pct: 99.1, color: "#7c3aed", sub: "每个 DP 实例可稳定提供 41k–44k 个已就绪的本地 Host DRAM 块，域校验拒收和重复注册次数均为 0，ITL 未出现劣化。" }
-      ],
-      tableHtml:
-        '<table><thead><tr><th>实验组</th><th>L2 配额 / 实际占用 / 被动 LRU 淘汰</th><th>HBM 对端命中（Peer-L1）</th><th>TTFT P99</th><th>活跃 Decode 吞吐量</th><th>ITL P50</th></tr></thead><tbody>' +
-        '<tr><td>仅使用 Mooncake 的基线组</td><td>544 GiB / 478.6 GiB / 4 次</td><td>0</td><td>102.51 s</td><td>1,056.27 tok/s</td><td>11.64 ms</td></tr>' +
-        '<tr><td>4P Peer-L1 + Session + 三层水位控制</td><td>265.6 GiB / 0.00 GiB / 0 次</td><td>5.58M tok</td><td>103.27 s</td><td>825.05 tok/s</td><td>10.13 ms (-13.0%)</td></tr>' +
-        '<tr><td><strong>全栈优化（+135 GiB 本地 Host DRAM + DLend + dl2:）</strong></td><td><strong>265.6 GiB / 0.00 GiB / 0 次</strong></td><td><strong>8.69M tok</strong></td><td><strong>77.74 s (-24.2%)</strong></td><td><strong>1,080.20 tok/s (+2.3%)</strong></td><td><strong>11.54 ms (-0.9%)</strong></td></tr>' +
-        '</tbody></table>'
-    },
-    {
-      tab: "2. 32 卡 1200s 稳态压测与消融实验",
-      summary: "在 4 节点 32 卡集群（2P2D）上，使用 505 条请求预热，随后持续压测 1200s（c=240）。对比共享 L2 配额为 400 GiB 的 Mooncake 基线组与配额减半至 200 GiB 的 HBM 池化方案。",
-      bars: [
-        { name: "共享 L2 实际占用", val: "354.44 GiB -> 174.31 GiB (-50.8%)", pct: 49.2, color: "#059669", sub: "按实测内存节省比例估算，1024 卡超节点可节省约 5.8–6.8 TiB CPU DRAM。" },
-        { name: "TTFT 均值 / P50", val: "178.8s -> 99.9s (-44.1%) / P50 -55.5%", pct: 55.9, color: "#2563eb", sub: "Router 的 missing_tokens 比例从 45.6% 降至 0.0%，探测延迟 P50 下降 57.7%。TTFT 均值与 P50 的降幅分别取自下表中两组优化配置。" },
-        { name: "Decode ITL P99", val: "77.2 ms -> 28.0 ms (-63.7%)", pct: 36.3, color: "#d97706", sub: "跨节点 L2 重载次数与排队延迟波动减少后，ITL P99 下降。" }
-      ],
-      tableHtml:
-        '<table><thead><tr><th>配置（32 卡 1200s）</th><th>完成请求数（吞吐量，req/s）</th><th>TTFT 均值 / P50</th><th>ITL P50 / P99</th><th>L2 实际占用</th><th>Router 缺失比例</th></tr></thead><tbody>' +
-        '<tr><td>Mooncake 基线组（400G）</td><td>1,376 (1.110)</td><td>178.8 / 148.5 s</td><td>24.8 / 77.2 ms</td><td>354.44 GiB</td><td>45.6%</td></tr>' +
-        '<tr><td><strong>HBM 池化 + 本地前缀键计算（200G）</strong></td><td><strong>1,513 (1.220, +9.9%)</strong></td><td><strong>99.9 / 66.6 s</strong></td><td><strong>19.5 / 28.0 ms</strong></td><td><strong>174.31 GiB (-50.8%)</strong></td><td><strong>0.0%</strong></td></tr>' +
-        '<tr><td>全栈优化（含 Session + dl2:，200G）</td><td>1,411 (1.138)</td><td>102.3 / <strong>66.0 s (-55.5%)</strong></td><td>20.2 / 29.8 ms</td><td>176.69 GiB (-50.1%)</td><td>0.0%</td></tr>' +
-        '</tbody></table>'
-    },
-    {
-      tab: "3. 闭环多轮对话与冷扫描专项测试",
-      summary: "针对标准回放难以覆盖的多轮 Decode 输出复用、工具调用长时间停顿及突发一次性冷扫描场景，在相同硬件配置下进行闭环测试与消融实验。",
-      bars: [
-        { name: "闭环 5 轮对话的 Decode 闲置 KV 复用命中率", val: "91.4% (234 / 256 轮)", pct: 91.4, color: "#059669", sub: "每轮生成 2,560 tokens，累计减少 599k tokens 的 Prefill 计算。整体吞吐量提高 3.2%，ITL P99 下降 10.7%。" },
-        { name: "停顿 150s 并经历 48 路冷扫描后的第 2 轮命中率", val: "87.68%（TTFT 加速比 1.59x）", pct: 87.7, color: "#2563eb", sub: "在加载真实模型权重的 64 卡集群上采用自然生成模式，多 token 预测接受率为 48.3%–57.0%，未观察到精度下降。" },
-        { name: "突发冷扫描消融实验中的 Agent L1 命中率", val: "0.0%（仅使用 LRU） -> 63.6%（Session-Aware）", pct: 63.6, color: "#7c3aed", sub: "L2 重载次数减少 64.1%，多轮 Agent 请求第 2–5 轮的 TTFT 均值下降 34.4%（9,434 -> 6,190 ms）。" }
-      ],
-      tableHtml:
-        '<table><thead><tr><th>测试场景</th><th>对照组</th><th>优化组</th><th>主要结果</th></tr></thead><tbody>' +
-        '<tr><td>闭环 5 轮对话（gen=2,560）</td><td>Decode KV 借出命中率 0%，2,994 out_tok/s</td><td><strong>命中率 91.4%</strong>，3,089 out_tok/s</td><td>吞吐量 +3.2%，TTFT -3.6%，ITL P99 -10.7%</td></tr>' +
-        '<tr><td>闭环长思维链（gen=8,192）</td><td>Decode KV 借出命中率 0%，ITL P50 13.34ms</td><td><strong>命中率 57.0%</strong>（2.05M tok），ITL P50 13.19ms</td><td>ITL 未出现劣化，测得暂存容量上限约为 8k 个块</td></tr>' +
-        '<tr><td>64 卡闭环突发 Decode KV 借出</td><td>Decode KV 借出命中率 0%</td><td><strong>命中率 98.4%</strong>（1,536/1,561 块）</td><td>第 1 轮 6/6 组 greedy 解码输出的 SHA-256 摘要逐比特一致</td></tr>' +
-        '<tr><td>Decode KV 四重过滤卸载</td><td>保存全部 Decode KV 缓存</td><td><strong>无效 PUT 次数减少 99.1%</strong></td><td>Decode ITL 变化范围为 +0.2% ~ +0.9%（&lt; 2%）</td></tr>' +
-        '</tbody></table>'
-    },
-    {
-      tab: "4. 1024 卡仿真与故障注入测试",
-      summary: "通过仿真评估百节点规模（128 个 Peer × 8 个目录分片）下的控制面扩展能力，并在 4 节点实机环境中注入网络中断和进程终止故障，验证系统的在线恢复能力。",
-      bars: [
-        { name: "128-Peer 冷未命中时的 RPC 请求削减", val: "128 RPC -> 0 RPC (4.97 ms)", pct: 100, color: "#059669", sub: "PlacementTable 在本地执行 O(1) 预过滤，跳过无效的全集群广播探测。" },
-        { name: "实机 Shard-1 网络隔离期间的请求成功率", val: "100% HTTP 200 (16/16)", pct: 100, color: "#2563eb", sub: "另一健康分片继续使用 Exclusive 模式，全局阻塞与 traceback 次数均为 0。" },
-        { name: "恢复后的热缓存读取延迟", val: "4,455 ms -> 2,077 ms (2.1x)", pct: 53, color: "#d97706", sub: "通过随机抖动（jitter）错开重建时间，按 4096 个键分批重建，未发生二次集中降级。" }
-      ],
-      tableHtml:
-        '<table><thead><tr><th>测试项</th><th>故障或规模条件</th><th>实测结果</th></tr></thead><tbody>' +
-        '<tr><td>128-Peer 8-Shard 仿真</td><td>冷未命中 / 热缓存命中 / 无索引回退</td><td>冷未命中时为 0 RPC（4.97ms），热缓存命中时探测 1/128，无索引时最多探测 8/128</td></tr>' +
-        '<tr><td>实机单分片网络隔离</td><td>请求处理期间通过 iptables DROP 隔离 Shard-1</td><td>16/16 HTTP 200，仅对 1/8 的键执行保守写回，traceback 次数为 0</td></tr>' +
-        '<tr><td>实机单分片网络恢复</td><td>移除网络隔离规则后触发自动重建</td><td>16/16 HTTP 200，10,000 个键按 [4096,4096,1808] 分批重建</td></tr>' +
-        '<tr><td>Decode 控制面连接全部中断</td><td>隔离全部 Decode ZMQ 端口</td><td>4 路长推理请求的成功率为 100%，网络恢复后自动重连</td></tr>' +
-        '</tbody></table>'
-    }
-  ];
+  {
+    "tab": "1. 56 卡 3P1D KV 冗余分析",
+    "summary": "7 节点 56 卡 NPU 超节点，3× Prefill（TP4×PP2）与 1× Decode（TP4×PP1×DP8）。420 并发多轮长上下文基准，25 分钟 Profiling，约 19,320 条完成请求，平均输入 125.9K tokens，总输入约 2.43B tokens。采集 1 秒级全量状态流、5 秒级 L2 探针及终态 100% 全量扫描。负载均衡组（LB）采用 P 轮询、D 关闭会话亲和，会话亲和组（Aff）采用 P 按会话哈希、D 开启会话亲和。",
+    "kpis": [
+      {
+        "label": "全集群 KV HBM 容量上限",
+        "value": "2,573.18 GiB",
+        "sub": "3P 合计 730.07 GiB，8D 合计 1,843.11 GiB",
+        "tone": "blue"
+      },
+      {
+        "label": "HBM 与 DRAM 净重复量",
+        "value": "1,560.12 / 1,742.78 GiB",
+        "sub": "负载均衡 / 会话亲和，全程 0–25m，扣除三副本重叠",
+        "tone": "amber"
+      },
+      {
+        "label": "HBM 池化总命中率",
+        "value": "58.67% / 61.55%",
+        "sub": "负载均衡 / 会话亲和，稳态 10–25m 反事实回放",
+        "tone": "green"
+      },
+      {
+        "label": "共享 L2 远端读取流量降幅",
+        "value": "56%–60%",
+        "sub": "全集群 HBM 池化反事实估算",
+        "tone": "purple"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "KV 重复汇总表",
+        "note": "统计窗口为全程 0–25m 瞬时均值，DRAM 实际占用采用稳态均值。各组数值按负载均衡 / 会话亲和排列。1）P 与 DRAM、D 与 DRAM 的重复量不可直接相加。P+D+DRAM 三副本重叠的 480.33 / 513.42 GiB 在两项中各计一次，扣除后全集群净冗余为 1,560.12 / 1,742.78 GiB，其中仅 D_only ∩ DRAM 就占 999.70 / 1,123.94 GiB。2）会话亲和将 P 间冗余占比从 7.11% 降至 1.37%，将 D 间冗余占比从 13.76% 降至 5.13%。跨角色（P↔D）与跨层级（HBM↔DRAM）的镜像重复量仍然较大，且两组对比中均有所增加。",
+        "tables": [
+          {
+            "title": "一、容量基线",
+            "headers": [
+              "类别",
+              "维度",
+              "KV 池上限 (GiB)",
+              "占比分母口径",
+              "负载均衡实际 (GiB)",
+              "负载均衡唯一 (GiB)",
+              "负载均衡占比",
+              "会话亲和实际 (GiB)",
+              "会话亲和唯一 (GiB)",
+              "会话亲和占比",
+              "口径与说明"
+            ],
+            "numCols": [
+              2,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "HBM",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "P KV HBM（3P 合计）",
+                  "730.07",
+                  "占 P 池上限",
+                  "631.19",
+                  "569.09",
+                  "86.46%",
+                  "638.17",
+                  "622.20",
+                  "87.41%",
+                  "3×243.36 GiB。3P 池内去重唯一 KV 占 P 上限的比例为 LB 77.95%、亲和 85.22%。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D KV HBM（8 DP 合计）",
+                  "1,843.11",
+                  "占 D 池上限",
+                  "1,818.98",
+                  "1,539.00",
+                  {
+                    "t": "98.69%",
+                    "cls": "hl-amber"
+                  },
+                  "1,819.63",
+                  "1,687.71",
+                  {
+                    "t": "98.73%",
+                    "cls": "hl-amber"
+                  },
+                  "8×230.39 GiB。8D 池内去重唯一 KV 占 D 上限的比例为 LB 83.50%、亲和 91.57%。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "DRAM",
+                    "cls": "strong"
+                  },
+                  "Mooncake DRAM",
+                  "7,760.00",
+                  "占 DRAM 池上限",
+                  "6,900.80",
+                  "6,900.80",
+                  "88.93%",
+                  "6,907.10",
+                  "6,907.10",
+                  "89.01%",
+                  "稳态均值 ÷ 7.58 TiB 上限，峰值为 7,028.3 / 7,333.3 GiB。全局内容哈希去重池，扣除 HBM 镜像后 DRAM 独占约 5,340.7 / 5,164.3 GiB。"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "二、KV 重复统计",
+            "headers": [
+              "类别",
+              "维度",
+              "KV 池上限 (GiB)",
+              "占比分母口径",
+              "负载均衡重复大小 (GiB)",
+              "负载均衡占比",
+              "会话亲和重复大小 (GiB)",
+              "会话亲和占比",
+              "口径与关键计算说明"
+            ],
+            "numCols": [
+              2,
+              4,
+              5,
+              6,
+              7
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "HBM 内部重复",
+                    "rs": 5,
+                    "cls": "strong"
+                  },
+                  "P 之间（3P 跨实例）",
+                  "730.07",
+                  "占 P 池上限",
+                  "51.91",
+                  "7.11%",
+                  {
+                    "t": "9.98",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "1.37%",
+                    "cls": "hl-green"
+                  },
+                  "跨 P 冗余 ÷ P 池上限（730.07 GiB）。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "P 和 D 之间（P ∩ D）",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "730.07",
+                  "占 P 池上限",
+                  {
+                    "t": "490.05",
+                    "rs": 3,
+                    "cls": "hl-blue"
+                  },
+                  "67.12%",
+                  {
+                    "t": "517.44",
+                    "rs": 3,
+                    "cls": "hl-blue"
+                  },
+                  "70.88%",
+                  {
+                    "t": "按 P 步长计算 P ∩ D 唯一 KV，分别除以 P、D 和 P+D 池上限。三行使用同一重复体积。",
+                    "rs": 3
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "1,843.11",
+                  "占 D 池上限",
+                  "26.59%",
+                  "28.07%"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "2,573.18",
+                  "占 P+D 池上限",
+                  "19.04%",
+                  "20.11%"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D 之间（8 DP 跨实例）",
+                  "1,843.11",
+                  "占 D 池上限",
+                  "253.63",
+                  "13.76%",
+                  {
+                    "t": "94.46",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "5.13%",
+                    "cls": "hl-green"
+                  },
+                  "跨 DP 冗余 ÷ D 池上限（1,843.11 GiB）。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "HBM 与 DRAM 跨层重复",
+                    "rs": 4,
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "P 的 HBM 与 DRAM 之间（P_HBM ∩ DRAM）",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "730.07",
+                  "占 P 池上限",
+                  {
+                    "t": "560.42",
+                    "rs": 2,
+                    "cls": "hl-amber"
+                  },
+                  "76.76%",
+                  {
+                    "t": "618.84",
+                    "rs": 2,
+                    "cls": "hl-amber"
+                  },
+                  "84.76%",
+                  {
+                    "t": "按 P_only + (P ∩ D) 分域计算，各域唯一 KV 乘以对应终态全扫 DRAM 重复率后求和，交集采用 P 步长。",
+                    "rs": 2
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "7,760.00",
+                  "占 DRAM 池上限",
+                  "7.22%",
+                  "7.97%"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "D 的 HBM 与 DRAM 之间（D_HBM ∩ DRAM）",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "1,843.11",
+                  "占 D 池上限",
+                  {
+                    "t": "1,480.04",
+                    "rs": 2,
+                    "cls": "hl-amber"
+                  },
+                  "80.30%",
+                  {
+                    "t": "1,637.36",
+                    "rs": 2,
+                    "cls": "hl-amber"
+                  },
+                  "88.84%",
+                  {
+                    "t": "按 (P ∩ D) + D_only 分域计算，各域唯一 KV 乘以对应终态全扫 DRAM 重复率后求和，交集采用 D 步长。",
+                    "rs": 2
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "7,760.00",
+                  "占 DRAM 池上限",
+                  "19.07%",
+                  "21.10%"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "分域计算明细与对账",
+        "note": "全程 0–25m 分域推导使用各域唯一 KV 均值和终态 100% 全扫 DRAM 重复率。P ∩ D 按 P、D 各自步长折算，扣除三副本重叠时采用 D 步长。稳态 10–25m 对账使用稳态全集群唯一 HBM 与终态全集群 DRAM 重复率。两种统计窗口分别列示。DRAM 独占部分按稳态 DRAM 均值减去全程 HBM ∩ DRAM 净重复量计算。各项保留原始统计精度，使用表内显示值复算时可能存在舍入差异。",
+        "tables": [
+          {
+            "title": "一、基础存储池参数与全程唯一 KV",
+            "headers": [
+              "类别",
+              "指标",
+              "负载均衡 (GiB)",
+              "会话亲和 (GiB)",
+              "统计口径与说明"
+            ],
+            "numCols": [
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "存储池上限",
+                    "rs": 4,
+                    "cls": "strong"
+                  },
+                  "P KV HBM 上限",
+                  {
+                    "t": "730.07",
+                    "cs": 2
+                  },
+                  "3×243.36 GiB，共 147,777 块。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D KV HBM 上限",
+                  {
+                    "t": "1,843.11",
+                    "cs": 2
+                  },
+                  "8×230.39 GiB，共 373,960 块。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "全集群 KV HBM 上限",
+                  {
+                    "t": "2,573.18",
+                    "cs": 2,
+                    "cls": "hl-blue"
+                  },
+                  "3P+8D 合计。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Mooncake DRAM 容量上限",
+                  {
+                    "t": "7,760.00",
+                    "cs": 2
+                  },
+                  "7.58 TiB。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "全程唯一 KV",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "3P 唯一 KV",
+                  "569.09",
+                  "622.20",
+                  "0–25m，3P 池内去重。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "8D 唯一 KV",
+                  "1,539.00",
+                  "1,687.71",
+                  "0–25m，8D 池内去重。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "DRAM 稳态占用",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "Mooncake DRAM 稳态峰值",
+                  "7,028.30",
+                  "7,333.30",
+                  "稳态窗口内实际占用峰值。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Mooncake DRAM 稳态均值",
+                  "6,900.80",
+                  "6,907.10",
+                  "用于容量占比及 DRAM 独占部分对账。"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "二、分域 HBM↔DRAM 重复推导与稳态对账",
+            "headers": [
+              "分域",
+              "指标",
+              "负载均衡",
+              "会话亲和",
+              "单位",
+              "计算口径与说明"
+            ],
+            "numCols": [
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "section": "一、分域 HBM↔DRAM 重复推导（0–25m）"
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "P_only",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "唯一 KV",
+                  "79.04",
+                  "104.76",
+                  "GiB",
+                  "3P 唯一 KV 减去 P ∩ D 唯一 KV（P 步长）。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "终态全扫 DRAM 重复率",
+                  "99.88%",
+                  "99.46%",
+                  "%",
+                  "P_only 中同时存在于 DRAM 的比例。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "P_only ∩ DRAM 重复体积",
+                  "78.95",
+                  "104.19",
+                  "GiB",
+                  "P_only 唯一 KV × 对应终态全扫重复率。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "P ∩ D",
+                    "rs": 5,
+                    "cls": "strong"
+                  },
+                  "唯一 KV（P 步长）",
+                  "490.05",
+                  "517.44",
+                  "GiB",
+                  "按 P 步长折算跨角色共有 KV。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "唯一 KV（D 步长）",
+                  "488.89",
+                  "516.21",
+                  "GiB",
+                  "按 D 步长折算跨角色共有 KV。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "终态全扫 DRAM 重复率",
+                  "98.25%",
+                  "99.46%",
+                  "%",
+                  "P ∩ D 中同时存在于 DRAM 的比例。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "重复体积（P 步长）",
+                  "481.47",
+                  "514.65",
+                  "GiB",
+                  "P ∩ D 唯一 KV（P 步长）× 对应终态全扫重复率。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "三副本重叠（D 步长）",
+                  {
+                    "t": "480.33",
+                    "cls": "hl-amber"
+                  },
+                  {
+                    "t": "513.42",
+                    "cls": "hl-amber"
+                  },
+                  "GiB",
+                  "P ∩ D 唯一 KV（D 步长）× 对应终态全扫重复率。全集群合并时扣除一次。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "D_only",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "唯一 KV",
+                  "1,050.11",
+                  "1,171.50",
+                  "GiB",
+                  "8D 唯一 KV 减去 P ∩ D 唯一 KV（D 步长）。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "终态全扫 DRAM 重复率",
+                  "95.20%",
+                  "95.94%",
+                  "%",
+                  "D_only 中同时存在于 DRAM 的比例。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D_only ∩ DRAM 重复体积",
+                  {
+                    "t": "999.70",
+                    "cls": "hl-amber"
+                  },
+                  {
+                    "t": "1,123.94",
+                    "cls": "hl-amber"
+                  },
+                  "GiB",
+                  "D_only 唯一 KV × 对应终态全扫重复率。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "全程重复量汇总",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "P_HBM ∩ DRAM 合计",
+                  "560.42",
+                  "618.84",
+                  "GiB",
+                  "P_only ∩ DRAM + 三副本重叠（P 步长）。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D_HBM ∩ DRAM 合计",
+                  "1,480.04",
+                  "1,637.36",
+                  "GiB",
+                  "D_only ∩ DRAM + 三副本重叠（D 步长）。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "全集群去重 HBM ∩ DRAM",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "1,560.12",
+                    "cls": "hl-blue"
+                  },
+                  {
+                    "t": "1,742.78",
+                    "cls": "hl-blue"
+                  },
+                  "GiB",
+                  "P_HBM ∩ DRAM + D_HBM ∩ DRAM − 三副本重叠（D 步长）。"
+                ]
+              },
+              {
+                "section": "二、稳态全扫总值与 DRAM 独占对账"
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "稳态全集群对账",
+                    "rs": 5,
+                    "cls": "strong"
+                  },
+                  "全集群唯一 HBM",
+                  "1,759.94",
+                  "1,803.58",
+                  "GiB",
+                  "稳态 10–25m，全集群 HBM 去重后的唯一 KV 均值。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "终态 100% 全扫样本数",
+                  "89,178",
+                  "87,020",
+                  "n",
+                  "全集群终态全量扫描。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "终态 100% 全扫全集群 DRAM 重复率",
+                  "96.45%",
+                  "97.35%",
+                  "%",
+                  "全集群唯一 HBM 中同时存在于 DRAM 的比例。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "稳态全集群 HBM ∩ DRAM",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "1,697.46",
+                    "cls": "hl-blue"
+                  },
+                  {
+                    "t": "1,755.79",
+                    "cls": "hl-blue"
+                  },
+                  "GiB",
+                  "稳态全集群唯一 HBM × 终态全集群 DRAM 重复率。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "稳态重复量占已用 DRAM 比例",
+                  "24.6%",
+                  "25.4%",
+                  "%",
+                  "稳态全集群 HBM ∩ DRAM ÷ DRAM 稳态均值。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "DRAM 独占对账",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "扣除 HBM 镜像后独占部分（全程口径）",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "5,340.68",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "5,164.32",
+                    "cls": "hl-green"
+                  },
+                  "GiB",
+                  "DRAM 稳态均值 − 全程 0–25m 全集群去重 HBM ∩ DRAM。"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "端到端性能与池化反事实收益",
+        "note": "端到端性能来自 25min Profiling 实测，变化幅度以负载均衡组为基准。会话亲和降低了 TTFT，但 ITL P99 劣化 +56.8%，同时 D 单 DP 内重复量增至 2.48×。HBM 池化收益来自稳态 10–25m 的 1 秒级精确同步反事实回放。实测 P 本地 HBM 命中率与回放 L0 命中率采用各自统计口径。各层增量按原始回放结果列示，累计值保留原始精度。56%–60% 为共享 L2 远端读取流量的预计降幅，未实测池化后的端到端性能。",
+        "tables": [
+          {
+            "title": "一、端到端性能（25min Profiling）",
+            "headers": [
+              "类别",
+              "指标",
+              "负载均衡",
+              "会话亲和",
+              "单位",
+              "会话亲和相对变化",
+              "统计口径与说明"
+            ],
+            "numCols": [
+              2,
+              3,
+              5
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "吞吐",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "请求吞吐",
+                  "12.54",
+                  "12.55",
+                  "req/s",
+                  "+0.05%",
+                  "全程完成请求吞吐。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "输出吞吐",
+                  "12,014",
+                  "12,106",
+                  "tok/s",
+                  "+0.77%",
+                  "全程输出 token 吞吐。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "首 token 延迟（TTFT）",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "Avg",
+                  "5,621.6",
+                  {
+                    "t": "5,152.2",
+                    "cls": "hl-green"
+                  },
+                  "ms",
+                  {
+                    "t": "-8.4%",
+                    "cls": "hl-green"
+                  },
+                  "平均首 token 延迟。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "P50",
+                  "3,014.0",
+                  {
+                    "t": "2,761.2",
+                    "cls": "hl-green"
+                  },
+                  "ms",
+                  {
+                    "t": "-8.4%",
+                    "cls": "hl-green"
+                  },
+                  "首 token 延迟中位数。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "P99",
+                  "56,801.7",
+                  {
+                    "t": "46,508.4",
+                    "cls": "hl-green"
+                  },
+                  "ms",
+                  {
+                    "t": "-18.1%",
+                    "cls": "hl-green"
+                  },
+                  "会话亲和组首 token 尾延迟降低。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "相邻 token 延迟（ITL）",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "Avg",
+                  {
+                    "t": "11.98",
+                    "cls": "hl-green"
+                  },
+                  "12.67",
+                  "ms",
+                  "—",
+                  "平均相邻 token 延迟。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "P50",
+                  {
+                    "t": "11.99",
+                    "cls": "hl-green"
+                  },
+                  "12.10",
+                  "ms",
+                  "—",
+                  "相邻 token 延迟中位数。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "P99",
+                  {
+                    "t": "20.25",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "31.74",
+                    "cls": "hl-amber"
+                  },
+                  "ms",
+                  {
+                    "t": "+56.8%",
+                    "cls": "hl-amber"
+                  },
+                  "会话亲和组解码尾延迟劣化。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "D 内部重复",
+                    "cls": "strong"
+                  },
+                  "D 单 DP 内重复量",
+                  "18.13",
+                  {
+                    "t": "44.94",
+                    "cls": "hl-amber"
+                  },
+                  "GiB",
+                  {
+                    "t": "2.48×",
+                    "cls": "hl-amber"
+                  },
+                  "会话亲和组单 DP 内重复增加，与跨 DP 重复分开统计。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "缓存命中与淘汰",
+                    "rs": 4,
+                    "cls": "strong"
+                  },
+                  "P 本地 HBM 命中率",
+                  "5.93%",
+                  {
+                    "t": "18.39%",
+                    "cls": "hl-green"
+                  },
+                  "%",
+                  {
+                    "t": "3.10×",
+                    "cls": "hl-green"
+                  },
+                  "稳态 10–25m 实测。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "总缓存命中率",
+                  "95.83%",
+                  "96.04%",
+                  "%",
+                  "—",
+                  "各层缓存总命中率。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "L2 DRAM 淘汰损耗",
+                  "-0.54%",
+                  "-0.45%",
+                  "%",
+                  "—",
+                  "最大系统损耗项。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "DRAM 淘汰量",
+                  {
+                    "t": "4.01–4.27",
+                    "cs": 2,
+                    "cls": "hl-amber"
+                  },
+                  "TiB",
+                  "—",
+                  "稳态 15 分钟内两组淘汰量范围。"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "二、HBM 池化反事实收益（稳态 10–25m，1 秒级精确同步回放）",
+            "headers": [
+              "层级",
+              "指标",
+              "负载均衡",
+              "会话亲和",
+              "计算口径与说明"
+            ],
+            "numCols": [
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "L0",
+                    "cls": "strong"
+                  },
+                  "当前单 P 本地 HBM 命中率",
+                  "5.84%",
+                  "18.33%",
+                  "回放基线，仅访问当前 P 的本地 HBM。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "L1a",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  "HBM 对端命中增量（P↔P 互读）",
+                  {
+                    "t": "+15.31%",
+                    "cls": "hl-green"
+                  },
+                  "+2.18%",
+                  "本地未命中后，复用其他 P 实例的 HBM 缓存。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "L0 + L1a 累计命中率",
+                  {
+                    "t": "21.15%",
+                    "cls": "hl-green"
+                  },
+                  "20.50%",
+                  "负载均衡组保留 P 轮询策略，仅增加 P↔P 互读后，累计命中率已超过纯会话亲和的 18.33%。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  {
+                    "t": "L1b",
+                    "rs": 3,
+                    "cls": "strong"
+                  },
+                  "Decode KV 复用命中增量（D→P）",
+                  {
+                    "t": "+37.52%",
+                    "cls": "hl-blue"
+                  },
+                  {
+                    "t": "+41.05%",
+                    "cls": "hl-blue"
+                  },
+                  "在 L0 和 L1a 未命中后，进一步复用 D 侧 HBM 中的 KV。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "其中 D-idle 空闲块命中贡献",
+                  "35.41%",
+                  "38.65%",
+                  "命中已完成解码的 D 侧空闲块，已计入 L1b 增量。"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D-idle 占 L1b 命中增量比例",
+                  {
+                    "t": "94.4%",
+                    "cls": "hl-blue"
+                  },
+                  {
+                    "t": "94.2%",
+                    "cls": "hl-blue"
+                  },
+                  "D-idle 空闲块命中贡献 ÷ L1b 命中增量。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "全集群池化",
+                    "rs": 2,
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "HBM 池化总命中率",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "58.67%",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "61.55%",
+                    "cls": "hl-green"
+                  },
+                  "L0 + L1a + L1b 累计命中率。"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "共享 L2 远端读取流量降幅",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "56%–60%",
+                    "cs": 2,
+                    "cls": "hl-green"
+                  },
+                  "两组在全集群 HBM 池化条件下的反事实估算范围。"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tab": "2. 32 卡按需前沿（性能 + 去重）",
+    "summary": "4 节点 32 卡（2P2D），505 条预热 + 1200s 持续压测（c=240）。全部对照组统一开启异步加载调度（load_async=True），以 400 GiB 共享 L2 + 前缀路由为同调度器基线。按需前沿模式（On-Demand Frontier Pin）使用 200 GiB L2（-50%）。所有运行 rc=0、0 请求错误、0 Decode OOM。",
+    "kpis": [
+      {
+        "label": "稳态请求吞吐",
+        "value": "1.429 RPS",
+        "sub": "高吞吐平衡档，较基线 +95.8%",
+        "tone": "green"
+      },
+      {
+        "label": "稳态输出吞吐",
+        "value": "1,304.3 tok/s",
+        "sub": "高吞吐平衡档，较基线 +79.7%",
+        "tone": "blue"
+      },
+      {
+        "label": "稳态 ITL P99",
+        "value": "42.51 ms",
+        "sub": "强去重 GC 档，较基线 -88.8%",
+        "tone": "purple"
+      },
+      {
+        "label": "HBM 与 L2 冗余体积",
+        "value": "46.43 GiB",
+        "sub": "强去重 GC 档，较基线 -79.6%",
+        "tone": "green"
+      },
+      {
+        "label": "L2 独占冷缓存容量",
+        "value": "127.40 GiB",
+        "sub": "强去重 GC 档，为关闭去重对照的 6.4×",
+        "tone": "amber"
+      },
+      {
+        "label": "全集群总唯一 KV 容量",
+        "value": "362.42 GiB",
+        "sub": "强去重 GC 档，400 GiB 基线为 382.03 GiB",
+        "tone": "blue"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "性能与三级命中率对比",
+        "note": "稳态窗口 5–20 min 为主计分窗。性能指标括号内为相对同窗口 400 GiB 共享 L2 + 前缀路由基线的变化。三级命中率按本地 L1、HBM 对端、共享 L2 分列，合计沿用实测值。纯共享 L2 无前缀路由组仅提供请求命中率，未提供分层数据，以“—”表示。全程窗口中该组统计跨度为 1226s，RPS 为 0.914。稳态高吞吐平衡档 HBM 侧合计命中率为 61.78%，基线为 14.47%。稳态强去重 GC 档 real_rpc_probes/req = 0.65–0.78×，frontier_miss_drop = 0.013%。",
+        "toggles": [
+          {
+            "label": "稳态窗口 5–20 min",
+            "tables": [
+              {
+                "title": "吞吐与时延（主计分窗）",
+                "headers": [
+                  "对比组",
+                  "请求数 n",
+                  "RPS",
+                  "输出吞吐（tok/s）",
+                  "TTFT Avg（s）",
+                  "TTFT P50（s）",
+                  "TTFT P99（s）",
+                  "ITL P50（ms）",
+                  "ITL P99（ms）"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "400G 纯共享 L2（无前缀路由）",
+                      "355",
+                      "0.384",
+                      "295.6",
+                      "212.97",
+                      "192.95",
+                      "662.85",
+                      "34.80",
+                      "1,044.08"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      {
+                        "t": "400G 共享 L2 + 前缀路由基线",
+                        "cls": "hl-blue"
+                      },
+                      "676",
+                      "0.730",
+                      "726.0",
+                      "284.77",
+                      "271.71",
+                      "604.41",
+                      "29.70",
+                      "379.18"
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（高吞吐平衡档，-50% L2）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "1,328 (+96.4%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1.429 (+95.8%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1,304.3 (+79.7%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "137.98 (-51.5%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "111.75 (-58.9%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "549.64 (-9.1%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "27.80",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "45.08 (-88.1%)",
+                        "cls": "hl-green"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（强去重 GC 档，-50% L2）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "1,173 (+73.5%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1.262 (+72.9%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1,182.9 (+62.9%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "155.00 (-45.6%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "130.98 (-51.8%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "585.71 (-3.1%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "25.97 (-12.6%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "42.51 (-88.8%)",
+                        "cls": "hl-green"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "200G 按需前沿（关闭 L2 去重对照，-50% L2）",
+                      "1,134",
+                      "1.221",
+                      "1,160.7",
+                      "163.90",
+                      "151.17",
+                      "465.59",
+                      "27.28",
+                      "236.84"
+                    ]
+                  }
+                ]
+              },
+              {
+                "title": "三级缓存命中率",
+                "headers": [
+                  "对比组",
+                  "本地 L1",
+                  "HBM 对端",
+                  "共享 L2",
+                  "合计请求命中率"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "400G 纯共享 L2（无前缀路由）",
+                      "—",
+                      "—",
+                      "—",
+                      "84.24%"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      {
+                        "t": "400G 共享 L2 + 前缀路由基线",
+                        "cls": "hl-blue"
+                      },
+                      "14.47%",
+                      "0.00%",
+                      "65.30%",
+                      "79.77%"
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（高吞吐平衡档）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "48.49%",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "13.29%",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "10.35%",
+                        "cls": "hl-blue"
+                      },
+                      {
+                        "t": "72.13%",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（强去重 GC 档）",
+                        "cls": "strong"
+                      },
+                      "43.77%",
+                      "13.84%",
+                      "10.72%",
+                      "68.34%"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "200G 按需前沿（关闭 L2 去重对照）",
+                      "41.79%",
+                      "16.41%",
+                      "8.24%",
+                      "66.43%"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "全程窗口 0–20 min",
+            "tables": [
+              {
+                "title": "吞吐与时延",
+                "headers": [
+                  "对比组",
+                  "请求数 n",
+                  "RPS",
+                  "输出吞吐（tok/s）",
+                  "TTFT Avg（s）",
+                  "TTFT P50（s）",
+                  "TTFT P99（s）",
+                  "ITL P50（ms）",
+                  "ITL P99（ms）"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "400G 纯共享 L2（无前缀路由）",
+                      "1,121",
+                      "0.914",
+                      "751.7",
+                      "88.56",
+                      "30.86",
+                      "582.35",
+                      "27.95",
+                      "407.42"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      {
+                        "t": "400G 共享 L2 + 前缀路由基线",
+                        "cls": "hl-blue"
+                      },
+                      "1,480",
+                      "1.207",
+                      "1,104.6",
+                      "143.38",
+                      "50.90",
+                      "548.52",
+                      "30.18",
+                      "436.57"
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（高吞吐平衡档，-50% L2）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "2,130 (+43.9%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1.732 (+43.5%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1,547.5 (+40.1%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "94.48 (-34.1%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "67.47",
+                        "cls": "hl-amber"
+                      },
+                      {
+                        "t": "457.48 (-16.6%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "28.37",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "42.95 (-90.2%)",
+                        "cls": "hl-green"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（强去重 GC 档，-50% L2）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "2,010 (+35.8%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1.635 (+35.5%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "1,459.9 (+32.2%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "100.80 (-29.7%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "74.16",
+                        "cls": "hl-amber"
+                      },
+                      {
+                        "t": "502.37 (-8.4%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "27.50",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "40.71 (-90.7%)",
+                        "cls": "hl-green"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "200G 按需前沿（关闭 L2 去重对照，-50% L2）",
+                      "1,890",
+                      "1.538",
+                      "1,422.8",
+                      "109.67",
+                      "96.30",
+                      "428.95",
+                      "27.70",
+                      "209.50"
+                    ]
+                  }
+                ]
+              },
+              {
+                "title": "三级缓存命中率",
+                "headers": [
+                  "对比组",
+                  "本地 L1",
+                  "HBM 对端",
+                  "共享 L2",
+                  "合计请求命中率"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "400G 纯共享 L2（无前缀路由）",
+                      "—",
+                      "—",
+                      "—",
+                      "86.06%"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      {
+                        "t": "400G 共享 L2 + 前缀路由基线",
+                        "cls": "hl-blue"
+                      },
+                      "35.51%",
+                      "0.00%",
+                      "47.94%",
+                      "83.45%"
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（高吞吐平衡档）",
+                        "cls": "strong"
+                      },
+                      {
+                        "t": "51.98%",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "15.69%",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "9.36%",
+                        "cls": "hl-blue"
+                      },
+                      {
+                        "t": "77.03%",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      {
+                        "t": "200G 按需前沿（强去重 GC 档）",
+                        "cls": "strong"
+                      },
+                      "51.10%",
+                      "14.71%",
+                      "9.08%",
+                      "74.89%"
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "200G 按需前沿（关闭 L2 去重对照）",
+                      "50.25%",
+                      "15.80%",
+                      "7.36%",
+                      "73.41%"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "三维 KV 重复统计汇总",
+        "note": "统计采用稳态窗口 5–20 min 的同口径离线快照均值。400G 基线为共享 L2 + 前缀路由组。强去重 GC 档的 HBM 与 L2 冗余体积较基线减少 79.6%，L2 独占冷缓存容量为 127.40 GiB，高于基线的 125.20 GiB，为关闭去重对照的 6.4×。在 L2 配额减半的条件下，全集群总唯一 KV 容量为 362.42 GiB，基线为 382.03 GiB。各项容量与占比均保留原始快照统计值。",
+        "tables": [
+          {
+            "title": "稳态 KV 重复与有效容量对比（5–20 min 均值）",
+            "headers": [
+              "统计指标",
+              "400G 基线",
+              "200G 高吞吐档",
+              "200G 强去重 GC 档",
+              "200G 关闭去重对照"
+            ],
+            "numCols": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "rows": [
+              {
+                "section": "维度 ① HBM 间重复（P↔P）"
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "P 物理占用 / 去重唯一（GiB）",
+                  "240.10 / 228.03",
+                  "251.15 / 228.88",
+                  "252.48 / 220.58",
+                  "251.25 / 232.12"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "跨 P 重复体积 / 占比",
+                  "12.07 GiB (5.02%)",
+                  "22.27 GiB (8.87%)",
+                  {
+                    "t": "31.90 GiB (12.63%)",
+                    "cls": "hl-amber"
+                  },
+                  "19.13 GiB (7.61%)"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "副本分布（1x / 2x）",
+                  "96.3% / 3.7%",
+                  "94.2% / 5.8%",
+                  "90.5% / 9.5%",
+                  "94.5% / 5.5%"
+                ]
+              },
+              {
+                "section": "维度 ② P↔D 重叠"
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D HBM 物理占用（GiB）",
+                  "85.24",
+                  "87.12",
+                  "89.42",
+                  "88.62"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "P ∩ D 重叠体积 / 占 D 比例",
+                  "53.13 GiB (62.98%)",
+                  "68.72 GiB (83.63%)",
+                  "69.14 GiB (82.75%)",
+                  "70.88 GiB (84.76%)"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "D 独占唯一容量 / P+D 联合唯一（GiB）",
+                  "28.80 / 256.82",
+                  "13.43 / 242.31",
+                  "14.44 / 235.02",
+                  "12.68 / 244.80"
+                ]
+              },
+              {
+                "section": "维度 ③ HBM↔L2（Mooncake）重复与全集群有效唯一容量"
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "L2 实际占用 / 配额（GiB）",
+                  "352.64 / 400.0",
+                  "175.22 / 200.0",
+                  "173.84 / 200.0",
+                  "174.48 / 200.0"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "HBM ∩ L2 冗余体积 / 占 L2 比例",
+                    "cls": "strong"
+                  },
+                  "227.44 GiB (64.49%)",
+                  "89.35 GiB (51.05%)",
+                  {
+                    "t": "46.43 GiB (26.77%)",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "154.56 GiB (88.61%)",
+                    "cls": "hl-amber"
+                  }
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "L2 独占冷缓存容量 / 占 L2 比例",
+                    "cls": "strong"
+                  },
+                  "125.20 GiB (35.51%)",
+                  "85.87 GiB (48.95%)",
+                  {
+                    "t": "127.40 GiB (73.23%)",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "19.91 GiB (11.39%)",
+                    "cls": "hl-amber"
+                  }
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  {
+                    "t": "全集群总唯一 KV 容量（HBM ∪ L2）",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "382.03 GiB",
+                    "cls": "hl-blue"
+                  },
+                  "328.19 GiB",
+                  {
+                    "t": "362.42 GiB",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "264.71 GiB",
+                    "cls": "hl-amber"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "时间序列去重演进",
+        "note": "各采样点为独立快照，容量单位均为 GiB。warmup_end 表示预热结束，后续时间以持续压测开始为起点。P 列依次为物理占用、去重唯一容量及跨 P 重复率。D 列为物理占用及 P↔D 重叠比例。MC 表示共享 L2（Mooncake），HBM ∩ MC 列括号内为冗余体积占 MC 实际占用的比例。总唯一容量按 HBM ∪ MC 统计。",
+        "toggles": [
+          {
+            "label": "400G 共享 L2 基线",
+            "tables": [
+              {
+                "title": "400G 共享 L2 + 前缀路由基线（GiB）",
+                "headers": [
+                  "采样点",
+                  "P 物理 / 唯一（重复率）",
+                  "D 物理（PD 重叠率）",
+                  "MC 实际占用",
+                  "HBM ∩ MC（冗余率）",
+                  "MC 独占冷缓存",
+                  "总唯一容量"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "warmup_end",
+                      "261.7/256.4 (2.0%)",
+                      "87.5 (97.8%)",
+                      "346.7",
+                      "253.2 (73.0%)",
+                      "93.5",
+                      {
+                        "t": "351.9",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t300s",
+                      "251.2/225.2 (10.4%)",
+                      "82.5 (90.1%)",
+                      "345.8",
+                      "220.6 (63.8%)",
+                      "125.2",
+                      {
+                        "t": "357.5",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t600s",
+                      "248.1/233.7 (5.8%)",
+                      "98.5 (76.9%)",
+                      "354.9",
+                      "231.4 (65.2%)",
+                      "123.5",
+                      {
+                        "t": "379.4",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t900s",
+                      "236.7/228.4 (3.5%)",
+                      "77.6 (43.3%)",
+                      "349.3",
+                      "228.2 (65.3%)",
+                      "121.1",
+                      {
+                        "t": "392.9",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      "t1200s",
+                      "234.7/223.8 (4.7%)",
+                      "77.2 (53.2%)",
+                      "355.7",
+                      "222.8 (62.6%)",
+                      "133.0",
+                      {
+                        "t": "392.0",
+                        "cls": "hl-blue"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "200G 强去重 GC 档",
+            "tables": [
+              {
+                "title": "200G 按需前沿强去重 GC 档（GiB）",
+                "headers": [
+                  "采样点",
+                  "P 物理 / 唯一（重复率）",
+                  "D 物理（PD 重叠率）",
+                  "MC 实际占用",
+                  "HBM ∩ MC（冗余率）",
+                  "MC 独占冷缓存",
+                  "总唯一容量"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "warmup_end",
+                      "261.3/245.9 (5.9%)",
+                      "87.2 (96.8%)",
+                      "156.6",
+                      "100.9 (64.4%)",
+                      "55.7",
+                      {
+                        "t": "304.4",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t300s",
+                      "252.5/217.2 (14.0%)",
+                      "82.7 (91.2%)",
+                      "177.4",
+                      {
+                        "t": "36.0 (20.3%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "141.4",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "365.3",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t600s",
+                      "254.4/229.0 (10.0%)",
+                      "92.7 (80.6%)",
+                      "168.6",
+                      {
+                        "t": "43.7 (25.9%)",
+                        "cls": "hl-green"
+                      },
+                      "124.9",
+                      {
+                        "t": "370.4",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t900s",
+                      "254.8/217.2 (14.8%)",
+                      "89.9 (84.5%)",
+                      "174.2",
+                      {
+                        "t": "49.1 (28.2%)",
+                        "cls": "hl-green"
+                      },
+                      "125.0",
+                      {
+                        "t": "355.3",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      "t1200s",
+                      "252.8/212.6 (15.9%)",
+                      "92.7 (79.5%)",
+                      "171.7",
+                      {
+                        "t": "42.2 (24.6%)",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "129.5",
+                        "cls": "hl-green"
+                      },
+                      {
+                        "t": "359.0",
+                        "cls": "hl-green"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "200G 关闭去重对照",
+            "tables": [
+              {
+                "title": "200G 按需前沿关闭 L2 去重对照（GiB）",
+                "headers": [
+                  "采样点",
+                  "P 物理 / 唯一（重复率）",
+                  "D 物理（PD 重叠率）",
+                  "MC 实际占用",
+                  "HBM ∩ MC（冗余率）",
+                  "MC 独占冷缓存",
+                  "总唯一容量"
+                ],
+                "numCols": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ],
+                "rows": [
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "warmup_end",
+                      "261.9/250.6 (4.3%)",
+                      "87.3 (96.7%)",
+                      "174.6",
+                      {
+                        "t": "168.0 (96.2%)",
+                        "cls": "hl-amber"
+                      },
+                      "6.6",
+                      {
+                        "t": "260.1",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t300s",
+                      "249.2/221.3 (11.2%)",
+                      "79.0 (88.6%)",
+                      "174.3",
+                      "111.9 (64.2%)",
+                      "62.4",
+                      {
+                        "t": "291.5",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t600s",
+                      "251.6/220.1 (12.5%)",
+                      "97.4 (84.3%)",
+                      "174.6",
+                      {
+                        "t": "160.6 (92.0%)",
+                        "cls": "hl-amber"
+                      },
+                      "14.0",
+                      {
+                        "t": "247.9",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": false,
+                    "cells": [
+                      "t900s",
+                      "252.3/235.0 (6.9%)",
+                      "86.8 (85.2%)",
+                      "172.3",
+                      {
+                        "t": "163.2 (94.7%)",
+                        "cls": "hl-amber"
+                      },
+                      "9.1",
+                      {
+                        "t": "256.0",
+                        "cls": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "highlight": true,
+                    "cells": [
+                      "t1200s",
+                      "251.1/233.0 (7.2%)",
+                      "92.4 (85.0%)",
+                      "173.2",
+                      {
+                        "t": "142.6 (82.3%)",
+                        "cls": "hl-amber"
+                      },
+                      {
+                        "t": "30.6",
+                        "cls": "hl-amber"
+                      },
+                      {
+                        "t": "276.4",
+                        "cls": "hl-amber"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tab": "3. 64 卡真权重全栈对照",
+    "summary": "64 卡真权重测试，对比 544 GiB 纯 Mooncake 基线与 265.6 GiB 下两种优化配置。",
+    "kpis": [
+      {
+        "label": "对端命中",
+        "value": "8.69M tok",
+        "sub": "全栈优化配置",
+        "tone": "green"
+      },
+      {
+        "label": "TTFT P99",
+        "value": "77.74s",
+        "sub": "较基线下降 24.2%",
+        "tone": "blue"
+      },
+      {
+        "label": "Active Decode",
+        "value": "1,080.20 tok/s",
+        "sub": "较基线提升 2.3%",
+        "tone": "purple"
+      },
+      {
+        "label": "被动 LRU 淘汰",
+        "value": "0 次",
+        "sub": "基线 4 次，淘汰 181.6 GiB",
+        "tone": "green"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "全栈对照",
+        "note": "变化幅度均相对 544 GiB 纯 Mooncake 基线计算。全栈优化在 4P Peer-L1 + Session 基础上增加 135 GiB Host DRAM、DLend 与 dl2:。表中“—”表示未提供该项数据。",
+        "tables": [
+          {
+            "title": "容量与缓存复用",
+            "headers": [
+              "指标",
+              "纯 Mooncake 基线",
+              "4P Peer-L1 + Session",
+              "全栈优化"
+            ],
+            "numCols": [
+              1,
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  "Mooncake 配置容量",
+                  "544 GiB",
+                  "265.6 GiB",
+                  "265.6 GiB"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Mooncake 峰值实占",
+                  "478.6 GiB",
+                  {
+                    "t": "0.00 GiB",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "0.00 GiB",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "被动 LRU 淘汰次数",
+                  "4 次",
+                  "0 次",
+                  {
+                    "t": "0 次",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "被动 LRU 淘汰量",
+                  "181.6 GiB",
+                  "0.00 GiB",
+                  "0.00 GiB"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "对端命中",
+                  "—",
+                  "5.58M tok",
+                  {
+                    "t": "8.69M tok",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Hint 跳过广播",
+                  "—",
+                  "—",
+                  {
+                    "t": "131/131 = 100%",
+                    "cls": "hl-blue"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "推理性能",
+            "headers": [
+              "指标",
+              "纯 Mooncake 基线",
+              "4P Peer-L1 + Session",
+              "全栈优化",
+              "全栈较基线"
+            ],
+            "numCols": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "rows": [
+              {
+                "highlight": true,
+                "cells": [
+                  "TTFT P99",
+                  "102.51s",
+                  "—",
+                  {
+                    "t": "77.74s",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "-24.2%",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Active Decode",
+                  "1,056.27 tok/s",
+                  "—",
+                  {
+                    "t": "1,080.20 tok/s",
+                    "cls": "strong"
+                  },
+                  {
+                    "t": "+2.3%",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "ITL P50",
+                  "11.64ms",
+                  {
+                    "t": "10.13ms",
+                    "cls": "hl-green"
+                  },
+                  "11.54ms",
+                  {
+                    "t": "-0.9%",
+                    "cls": "hl-green"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tab": "4. 32 卡长稳态与全栈对照",
+    "summary": "32 卡长稳态测试，对比 400 GiB Mooncake 基线、200 GiB HBM 池化与本地前缀键配置，以及含 Session 和 dl2: 的 200 GiB 全栈配置。",
+    "kpis": [
+      {
+        "label": "完成请求数",
+        "value": "1,513 reqs",
+        "sub": "HBM 池化与本地前缀键，较基线 +9.9%",
+        "tone": "green"
+      },
+      {
+        "label": "TTFT",
+        "value": "66.0s",
+        "sub": "全栈配置第二项，较基线 -55.5%",
+        "tone": "blue"
+      },
+      {
+        "label": "Mooncake 实占",
+        "value": "174.31 GiB",
+        "sub": "HBM 池化与本地前缀键，较基线 -50.8%",
+        "tone": "purple"
+      },
+      {
+        "label": "Router 缺失率",
+        "value": "0.0%",
+        "sub": "两种优化配置均为 0.0%，基线 45.6%",
+        "tone": "green"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "长稳态对照",
+        "note": "TTFT 与 ITL 的双值沿用原始数据顺序。原始数据未标明两项统计量的具体类型。百分比仅标注在对应的已验证数值旁，均相对 400 GiB 基线计算。“—”表示未提供该项数据。",
+        "tables": [
+          {
+            "title": "请求处理与推理时延",
+            "headers": [
+              "指标",
+              "400 GiB Mooncake 基线",
+              "200 GiB HBM 池化 + 本地前缀键",
+              "200 GiB 全栈优化"
+            ],
+            "numCols": [
+              1,
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": true,
+                "cells": [
+                  "完成请求数",
+                  "1,376 reqs",
+                  {
+                    "t": "1,513 reqs（+9.9%）",
+                    "cls": "hl-green"
+                  },
+                  "1,411 reqs"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "请求吞吐",
+                  "1.110 req/s",
+                  "—",
+                  "—"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "TTFT 第一项",
+                  "178.8s",
+                  {
+                    "t": "99.9s（-44.1%）",
+                    "cls": "hl-green"
+                  },
+                  "102.3s"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "TTFT 第二项",
+                  "148.5s",
+                  "66.6s",
+                  {
+                    "t": "66.0s（-55.5%）",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "ITL 第一项",
+                  "24.8ms",
+                  "19.5ms",
+                  "20.2ms"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "ITL 第二项",
+                  "77.2ms",
+                  {
+                    "t": "28.0ms（-63.7%）",
+                    "cls": "hl-green"
+                  },
+                  "29.8ms"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "容量占用与路由完整性",
+            "headers": [
+              "指标",
+              "400 GiB Mooncake 基线",
+              "200 GiB HBM 池化 + 本地前缀键",
+              "200 GiB 全栈优化"
+            ],
+            "numCols": [
+              1,
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  "Mooncake 配置容量",
+                  "400 GiB",
+                  "200 GiB",
+                  "200 GiB"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "Mooncake 实占",
+                  "354.44 GiB",
+                  {
+                    "t": "174.31 GiB（-50.8%）",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "176.69 GiB（-50.1%）",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Router 缺失率",
+                  {
+                    "t": "45.6%",
+                    "cls": "hl-amber"
+                  },
+                  {
+                    "t": "0.0%",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "0.0%",
+                    "cls": "hl-green"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tab": "5. 闭环多轮与冷扫描专项",
+    "summary": "通过闭环真实生成、突发借出、停顿后冷扫描及过滤消融，分别验证跨轮 KV 复用、输出一致性与卸载开销。",
+    "kpis": [
+      {
+        "label": "5 轮对话命中率",
+        "value": "91.4%",
+        "sub": "gen=2,560，吞吐 +3.2%",
+        "tone": "green"
+      },
+      {
+        "label": "突发借出命中率",
+        "value": "98.4%",
+        "sub": "64 卡，命中 1,536/1,561 块",
+        "tone": "blue"
+      },
+      {
+        "label": "冷扫描后 Turn-2 命中率",
+        "value": "87.68%",
+        "sub": "150s 停顿与 48 路冷扫描后加速 1.59×",
+        "tone": "purple"
+      },
+      {
+        "label": "无效 PUT 削减",
+        "value": "99.1%",
+        "sub": "ITL 变化 +0.2%~+0.9%",
+        "tone": "green"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "闭环真实生成",
+        "note": "各行对应独立测试条件。长思维链的 ITL 按优化配置与对照配置的顺序列出。输出一致性仅覆盖本次 greedy 生成验证样本。",
+        "tables": [
+          {
+            "title": "多轮对话与突发借出",
+            "headers": [
+              "测试场景",
+              "实验条件",
+              "命中率",
+              "命中规模",
+              "性能或一致性结果"
+            ],
+            "numCols": [
+              2,
+              3
+            ],
+            "rows": [
+              {
+                "highlight": true,
+                "cells": [
+                  "闭环多轮对话",
+                  "5 轮，gen=2,560",
+                  {
+                    "t": "91.4%",
+                    "cls": "hl-green"
+                  },
+                  "—",
+                  "吞吐 +3.2%，TTFT -3.6%，ITL P99 -10.7%"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "闭环长思维链",
+                  "gen=8,192",
+                  "57.0%",
+                  {
+                    "t": "2.05M tok",
+                    "cls": "hl-blue"
+                  },
+                  "ITL 13.19 vs 13.34ms"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "闭环突发借出",
+                  "64 卡",
+                  {
+                    "t": "98.4%",
+                    "cls": "hl-green"
+                  },
+                  "1,536/1,561 块",
+                  {
+                    "t": "6/6 greedy SHA-256 逐比特一致",
+                    "cls": "hl-green"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "冷扫描与过滤消融",
+        "note": "停顿后冷扫描用于验证跨轮缓存保留能力。突发冷扫描消融用于评估 L1 复用对 L2 重载和 TTFT 的影响。四重过滤单独统计无效 PUT 削减与 ITL 变化。",
+        "tables": [
+          {
+            "title": "冷扫描与 Decode 卸载开销",
+            "headers": [
+              "测试场景",
+              "实验条件",
+              "核心结果",
+              "关联指标"
+            ],
+            "numCols": [],
+            "rows": [
+              {
+                "highlight": true,
+                "cells": [
+                  "跨轮缓存保留",
+                  "150s 停顿 + 48 路冷扫",
+                  {
+                    "t": "Turn-2 命中 87.68%",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "加速 1.59×",
+                    "cls": "hl-blue"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "突发冷扫描消融",
+                  "Agent L1 复用",
+                  {
+                    "t": "命中率 0.0% → 63.6%",
+                    "cls": "hl-green"
+                  },
+                  "L2 重载 -64.1%，TTFT -34.4%"
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "Decode 写入过滤",
+                  "四重过滤",
+                  {
+                    "t": "无效 PUT 削减 99.1%",
+                    "cls": "hl-green"
+                  },
+                  {
+                    "t": "ITL 变化 +0.2%~+0.9%",
+                    "cls": "hl-amber"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tab": "6. 1024 卡仿真与故障注入",
+    "summary": "1024 卡规模采用 128-Peer、8-Shard 仿真验证查询范围。单分片隔离、恢复及 Decode 控制面断联采用实机故障注入。",
+    "kpis": [
+      {
+        "label": "冷未命中 RPC",
+        "value": "128 → 0",
+        "sub": "128-Peer、8-Shard 仿真，4.97ms",
+        "tone": "green"
+      },
+      {
+        "label": "单分片隔离",
+        "value": "16/16",
+        "sub": "HTTP 200，0 traceback",
+        "tone": "blue"
+      },
+      {
+        "label": "恢复后热读加速",
+        "value": "2.1×",
+        "sub": "4,455 → 2,077ms",
+        "tone": "purple"
+      },
+      {
+        "label": "控制面断联完成率",
+        "value": "100%",
+        "sub": "4 路长推理完成并自动重连",
+        "tone": "green"
+      }
+    ],
+    "subViews": [
+      {
+        "label": "规模仿真",
+        "note": "1024 卡规模结果来自 128-Peer、8-Shard 仿真，覆盖查询路由与 RPC 数量。该结果不代表 1024 卡实机端到端推理性能。",
+        "tables": [
+          {
+            "title": "128-Peer、8-Shard 查询范围",
+            "headers": [
+              "查询场景",
+              "RPC 数量或访问范围",
+              "实测时延",
+              "行为说明"
+            ],
+            "numCols": [
+              1,
+              2
+            ],
+            "rows": [
+              {
+                "highlight": true,
+                "cells": [
+                  "冷未命中",
+                  {
+                    "t": "128 → 0 RPC",
+                    "cls": "hl-green"
+                  },
+                  "4.97ms",
+                  "跳过对端查询"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "热命中",
+                  {
+                    "t": "1/128",
+                    "cls": "hl-green"
+                  },
+                  "—",
+                  "定向访问命中对端"
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "无索引",
+                  {
+                    "t": "封顶 8/128",
+                    "cls": "hl-blue"
+                  },
+                  "—",
+                  "限制回退查询范围"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "实机故障注入",
+        "note": "故障注入结果仅覆盖所列故障类型、请求数量与并发条件。单分片恢复时的热读加速按原始测试结果保留。",
+        "tables": [
+          {
+            "title": "故障隔离、恢复与重连",
+            "headers": [
+              "故障场景",
+              "请求结果",
+              "降级或恢复行为",
+              "验证结果"
+            ],
+            "numCols": [],
+            "rows": [
+              {
+                "highlight": false,
+                "cells": [
+                  "单分片隔离",
+                  {
+                    "t": "16/16 HTTP 200",
+                    "cls": "hl-green"
+                  },
+                  "仅 1/8 保守写回",
+                  {
+                    "t": "0 traceback",
+                    "cls": "hl-green"
+                  }
+                ]
+              },
+              {
+                "highlight": true,
+                "cells": [
+                  "单分片恢复",
+                  {
+                    "t": "16/16 HTTP 200",
+                    "cls": "hl-green"
+                  },
+                  "10,000 键拆分为 [4096,4096,1808]",
+                  {
+                    "t": "热读 4,455 → 2,077ms，加速 2.1×",
+                    "cls": "hl-blue"
+                  }
+                ]
+              },
+              {
+                "highlight": false,
+                "cells": [
+                  "Decode 控制面全断联",
+                  {
+                    "t": "4 路长推理 100% 完成",
+                    "cls": "hl-green"
+                  },
+                  "断联期间继续推理",
+                  {
+                    "t": "自动重连",
+                    "cls": "hl-green"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+];
 
-  var curBench = 0;
-  function renderBench() {
-    var b = BENCHES[curBench];
-    var tabs = document.getElementById("benchTabs");
-    tabs.innerHTML = "";
-    BENCHES.forEach(function(it, i) {
+  var curTab = 0;
+  var curSub = 0;
+  var curToggle = 0;
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/\n/g, "<br>");
+  }
+
+  function renderTableHtml(tbl) {
+    var headers = tbl.headers || [];
+    var numCols = tbl.numCols || [];
+    var colCount = headers.length || 1;
+    var out = "";
+    if (tbl.title) {
+      out += '<div class="tbl-title">' + esc(tbl.title) + '</div>';
+    }
+    out += '<div class="tbl-scroll"><table><thead><tr>';
+    headers.forEach(function(h, idx) {
+      var cls = numCols.indexOf(idx) >= 0 ? ' class="num"' : '';
+      out += '<th' + cls + '>' + esc(h) + '</th>';
+    });
+    out += '</tr></thead><tbody>';
+
+    // Track active rowspans so numCols aligns to real column index
+    var spanLeft = [];
+    (tbl.rows || []).forEach(function(row) {
+      if (row.section) {
+        out += '<tr class="sec-row"><td colspan="' + colCount + '">' + esc(row.section) + '</td></tr>';
+        spanLeft = [];
+        return;
+      }
+      var trCls = row.highlight ? ' class="row-hl"' : '';
+      out += '<tr' + trCls + '>';
+      var colIdx = 0;
+      (row.cells || []).forEach(function(cell) {
+        while (spanLeft[colIdx] && spanLeft[colIdx] > 0) {
+          spanLeft[colIdx]--;
+          colIdx++;
+        }
+        var isObj = cell && typeof cell === "object";
+        var text = isObj ? cell.t : cell;
+        var rs = isObj && cell.rs ? Number(cell.rs) : 1;
+        var cs = isObj && cell.cs ? Number(cell.cs) : 1;
+        var extraCls = isObj && cell.cls ? String(cell.cls) : "";
+        var clsList = [];
+        if (numCols.indexOf(colIdx) >= 0 && cs === 1) clsList.push("num");
+        if (extraCls) clsList.push(extraCls);
+        var attrs = "";
+        if (rs > 1) attrs += ' rowspan="' + rs + '"';
+        if (cs > 1) attrs += ' colspan="' + cs + '"';
+        if (clsList.length) attrs += ' class="' + clsList.join(" ") + '"';
+        out += '<td' + attrs + '>' + esc(text) + '</td>';
+        for (var k = 0; k < cs; k++) {
+          if (rs > 1) spanLeft[colIdx + k] = (spanLeft[colIdx + k] || 0) + (rs - 1);
+        }
+        colIdx += cs;
+      });
+      while (colIdx < spanLeft.length) {
+        if (spanLeft[colIdx] > 0) spanLeft[colIdx]--;
+        colIdx++;
+      }
+      out += '</tr>';
+    });
+
+    out += '</tbody></table></div>';
+    return out;
+  }
+
+  function render() {
+    var b = BENCHES[curTab] || BENCHES[0];
+    var subViews = b.subViews || [];
+    if (curSub >= subViews.length) curSub = 0;
+    var sv = subViews[curSub] || { tables: [] };
+
+    // 1. Top tabs
+    var tabsEl = document.getElementById("benchTabs");
+    tabsEl.innerHTML = "";
+    BENCHES.forEach(function(item, i) {
       var btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "btn" + (i === curBench ? " active" : "");
-      btn.textContent = it.tab;
-      btn.addEventListener("click", function() { curBench = i; renderBench(); });
-      tabs.appendChild(btn);
+      btn.className = "tab-btn" + (i === curTab ? " active" : "");
+      btn.textContent = item.tab;
+      btn.addEventListener("click", function() { curTab = i; curSub = 0; curToggle = 0; render(); });
+      tabsEl.appendChild(btn);
     });
-    document.getElementById("benchSummary").textContent = b.summary;
-    document.getElementById("benchBars").innerHTML = b.bars.map(function(x) {
-      return '<div class="bar-item">' +
-        '<div class="bar-head"><span>' + x.name + '</span><span style="color:' + x.color + '">' + x.val + '</span></div>' +
-        '<div class="track"><div class="fill" style="width:' + x.pct + '%;background:' + x.color + '"></div></div>' +
-        '<div class="bar-sub">' + x.sub + '</div>' +
+
+    // 2. Summary & KPIs
+    document.getElementById("benchSummary").textContent = b.summary || "";
+    var kpiEl = document.getElementById("benchKpis");
+    var kpis = b.kpis || [];
+    kpiEl.className = "kpi-grid" + (kpis.length === 3 || kpis.length === 6 ? " cols-3" : "");
+    kpiEl.innerHTML = kpis.map(function(k) {
+      var tone = k.tone ? (" t-" + k.tone) : "";
+      return '<div class="kpi-card' + tone + '">' +
+        '<div class="kpi-lbl">' + esc(k.label) + '</div>' +
+        '<div class="kpi-val">' + esc(k.value) + '</div>' +
+        '<div class="kpi-sub">' + esc(k.sub) + '</div>' +
       '</div>';
     }).join("");
-    document.getElementById("benchTable").innerHTML = b.tableHtml;
+
+    // 3. Sub-view bar
+    var subBar = document.getElementById("subViewBar");
+    if (subViews.length > 1) {
+      subBar.style.display = "flex";
+      subBar.innerHTML = "";
+      subViews.forEach(function(v, i) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "subview-btn" + (i === curSub ? " active" : "");
+        btn.textContent = v.label;
+        btn.addEventListener("click", function() { curSub = i; curToggle = 0; render(); });
+        subBar.appendChild(btn);
+      });
+    } else {
+      subBar.style.display = "none";
+      subBar.innerHTML = "";
+    }
+
+    // 4. Tertiary toggles (e.g. Steady vs Full, or Milestone groups)
+    var togBar = document.getElementById("toggleBar");
+    var tablesToRender = sv.tables || [];
+    if (sv.toggles && sv.toggles.length) {
+      if (curToggle >= sv.toggles.length) curToggle = 0;
+      togBar.style.display = "flex";
+      togBar.innerHTML = '<span>统计视图：</span>';
+      sv.toggles.forEach(function(tg, i) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "toggle-pill" + (i === curToggle ? " active" : "");
+        btn.textContent = tg.label;
+        btn.addEventListener("click", function() { curToggle = i; render(); });
+        togBar.appendChild(btn);
+      });
+      tablesToRender = sv.toggles[curToggle].tables || [];
+    } else {
+      togBar.style.display = "none";
+      togBar.innerHTML = "";
+    }
+
+    // 5. Render tables
+    document.getElementById("tableWrap").innerHTML = tablesToRender.map(renderTableHtml).join("");
+
+    // 6. Footnote
+    var noteEl = document.getElementById("viewNote");
+    if (sv.note) {
+      noteEl.style.display = "block";
+      noteEl.innerHTML = esc(sv.note);
+    } else {
+      noteEl.style.display = "none";
+      noteEl.innerHTML = "";
+    }
   }
-  renderBench();
 
-  var PITFALLS = [
-    { cat: "路由层", title: "1. missing_tokens 比例为 45.6%–100%", symptom: "cache_aware 策略频繁退化为无前缀感知的随机路由，携带 X-Peer-L1-Hint 的请求数接近 0。", cause: "原路由策略通过 HTTP 调用引擎的 /render 接口获取 token。未启用 --enable-scale-out 时，接口返回 403。高负载下，渲染请求排队时间超过 5000ms，触发超时。", fix: "在 Router 侧实现 --local-prefix-keying，在本地计算前缀键，无需发起 RPC。引擎侧启用 --enable-scale-out，并将超时阈值调整至 30000ms。", result: "在 32 卡与 64 卡高负载压测中，missing_tokens 比例均降至 0.0%。" },
-    { cat: "路由层", title: "2. 多 Prefill 实例间负载不均度达 41%", symptom: "在双 Prefill 实例场景中，一个实例接收的请求量显著高于另一个实例，导致其 HBM 容量提前触顶并触发淘汰。", cause: "前缀亲和路由与负载均衡卸载阈值不匹配，基于 token 数的卸载权重过高或未生效，导致请求反复集中到热点实例。", fix: "将负载均衡阈值调整为 balance_abs=64 / rel=1.5，并明确前缀亲和路由与负载均衡卸载的联合触发条件。", result: "两个 Prefill 实例间的请求吞吐量偏差降至 2.5% 以内。" },
-    { cat: "内存与淘汰", title: "3. 前缀断链与多组 KV 块淘汰位置错位", symptom: "在满 HBM 稳态下，41.6% 的探测出现局部命中数降至 0 的情况，综合命中率下降 11.4 pp。", cause: "误淘汰仍有存活子块的父前缀块，导致前缀断链（Prefix Hole-Punching）。此外，MQA（bs=128）与 Summary（bs=1024）按块序号排序时，相同序号对应的 token 位置相差 8 倍。", fix: "通过 parent_ident/live_children 维护前缀依赖关系，仅淘汰叶子块，并按实际 token_end 对齐各组 KV 块的淘汰位置。", result: "消除因前缀断链而无法命中的孤立后缀块，恢复前缀树的完整可命中深度。" },
-    { cat: "内存与淘汰", title: "4. 空闲块哈希提前清除与大规模缓存池排序持锁", symptom: "在常驻保护模式下，本地 L1 命中率显著低于基线，调度偶尔出现 50–80ms 的停顿。", cause: "空闲水位较高（20%–25%）时，缓冲块的 block_hash 被提前清除，形成无法命中的空哈希空闲块。对 40k 个块执行全量建堆期间持续持有 owner._lock。", fix: "将空闲缓冲水位调整为 8%–10%。释放时仅执行 Demote，保留 block_hash，并将扫描和建堆操作移出临界区。", result: "78.5%–100% 的空闲缓冲块仍可命中，持锁时间降至 <1ms。" },
-    { cat: "内存与淘汰", title: "5. Cold-Backed 淘汰优先级反转与前缀根块排序异常", symptom: "多轮 Agent 请求的 KV 块从 L2 重载后，随即因新一轮冷扫描而被淘汰。按需模式下，L1 命中率一度降至 18.7%。", cause: "原淘汰策略优先淘汰 L2 重载块，随后才淘汰冷扫描块。按需模式逐块插入队首，导致前缀根块 b0 位于淘汰队列最前端。高并发下，共享根块的时间戳未及时更新。", fix: "按会话状态严格划分淘汰优先级，优先淘汰冷扫描及已结束会话的缓存块，随后再处理活跃多轮会话的缓存块。按需模式下刷新共享根块时间戳，并禁止将内部前缀块移至淘汰队首。", result: "在冷扫描消融实验中，Agent L1 命中率从 0% 提高至 63.6%。按需模式下的稳态 L1 命中率恢复至 86.3%。" },
-    { cat: "内存与淘汰", title: "6. 30 秒租约与副本回收冲突及高水位下叶子块反复写回", symptom: "达到 0.78 水位阈值后，L2 冗余副本主动回收可能失败，或副本刚被回收，对应的 HBM 块即被淘汰并重新写回 L2。", cause: "Mooncake 默认的 30s 租约阻止普通 remove 操作。冗余副本回收策略还误回收了接近 HBM 驱逐前沿的叶子块在 L2 中的副本。", fix: "为 batch_remove 设置 force=True。达到 0.78 水位阈值后，仅回收满足 live_children > 0 的内部前缀块在 L2 中的冗余副本，并排除淘汰队列中最旧的 50% 缓存块。", result: "L2 冗余副本主动回收稳定生效，64 卡与 32 卡测试中的被动 LRU 淘汰次数降至 0 或接近 0。" },
-    { cat: "传输与重排", title: "7. SWA 块大小不匹配与 Triton Scatter 执行路径回退", symptom: "64 卡环境下开启 Decode KV 借出后，发生 1,760 次域校验拒收，部分长请求的处理时间超过 30s，触发超时。", cause: "在 TP=4 混合布局下，Decode 默认推导出 swa_block_size=16，与 Prefill 侧的 128 不匹配。由于 128×16=2048 超过 tile 上限 1024，执行路径回退至 PyTorch 循环。", fix: "显式设置 Decode 侧的 swa_block_size=128，使其与 Prefill 侧一致，并将 scatter tile 上限从 1024 提高至 2048。", result: "owner_rejections_domain 降至 0，32 卡测试中全部恢复使用 Triton 融合算子（fallback=0）。" },
-    { cat: "传输与重排", title: "8. Decode 并发配置超出 NPU Graph 捕获上限导致 OOM", symptom: "Decode 在 mem_util=0.975, max_num_seqs=64 配置下偶发 OOM。降低 mem_util 后，可用 KV 缓存容量不足以容纳最长的预热请求。", cause: "采用多 token 预测（步长 6）时，64×6=384 超过 NPU Graph 捕获上限 192，执行路径回退至 eager 模式，激活内存峰值达到 254 MiB。", fix: "保持 mem_util=0.975，将并发配置调整为 max_num_seqs=32。此时 32×6=192，图模式命中率为 100%，同时为 KV 缓存池保留更多内存。", result: "连续多轮 1200s 满负荷压测中，OOM 次数为 0。" },
-    { cat: "控制面与目录", title: "9. 4MB 帧截断导致请求饥饿与跨进程指标不可见", symptom: "缓存块数量超过 27k 时，控制面反复发生超时和重试。无法通过 APIServer 的 /metrics 接口采集 peer_l1 指标。", cause: "events_poll 全量快照超过 4MB 帧大小上限，导致数据被截断并反复重试。指标注册在 EngineCore 子进程中，父进程无法读取。恢复时一次性重发 5 万个块，导致 ZMQ 过载。", fix: "将帧大小上限提高至 32MB，事件缓冲区容量扩大至 131072。恢复时采用错峰重发机制，按 4096 个块分批处理。通过 KVConnectorStats 将指标汇总至 APIServer。", result: "缓存块数量达到 50k+ 时系统仍可稳定运行，降级与审计失败次数均为 0，全部监控指标均可采集。" }
-  ];
-
-  var CATS = ["全部 (9)", "路由层", "内存与淘汰", "传输与重排", "控制面与目录"];
-  var curCat = "全部 (9)";
-  var curPitIdx = 0;
-
-  function renderPits() {
-    var filt = document.getElementById("pitFilters");
-    filt.innerHTML = "";
-    CATS.forEach(function(c) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn" + (c === curCat ? " active" : "");
-      btn.textContent = c;
-      btn.addEventListener("click", function() { curCat = c; curPitIdx = 0; renderPits(); });
-      filt.appendChild(btn);
-    });
-
-    var visible = PITFALLS.filter(function(p) { return curCat === "全部 (9)" || p.cat === curCat; });
-    if (curPitIdx >= visible.length) curPitIdx = 0;
-
-    var list = document.getElementById("pitList");
-    list.innerHTML = "";
-    visible.forEach(function(p, i) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "pit-btn" + (i === curPitIdx ? " active" : "");
-      b.innerHTML = '<span style="font-size:11px;color:var(--muted)">' + p.cat + '</span><strong>' + p.title + '</strong>';
-      b.addEventListener("click", function() { curPitIdx = i; renderPits(); });
-      list.appendChild(b);
-    });
-
-    var sel = visible[curPitIdx];
-    document.getElementById("pitDetail").innerHTML =
-      '<span style="font-size:11.5px;font-weight:700;color:var(--accent)">' + sel.cat + '</span>' +
-      '<h3>' + sel.title + '</h3>' +
-      '<div class="pit-kv"><strong>实测现象</strong><div>' + sel.symptom + '</div></div>' +
-      '<div class="pit-kv"><strong>根因分析</strong><div>' + sel.cause + '</div></div>' +
-      '<div class="pit-kv"><strong>修复措施</strong><div>' + sel.fix + '</div></div>' +
-      '<div class="pit-kv" style="border-color:var(--green)"><strong>修复验证结果</strong><div style="color:var(--green);font-weight:600">' + sel.result + '</div></div>';
-  }
-  renderPits();
+  render();
 
   document.getElementById("themeBtn").addEventListener("click", function() {
     var cur = document.documentElement.getAttribute("data-theme");
