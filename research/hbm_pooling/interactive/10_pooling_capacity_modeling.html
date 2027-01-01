@@ -213,7 +213,7 @@
   </nav>
 
   <h1>10 · SLO 约束下的 KV Cache 池化容量建模</h1>
-  <p class="sub">围绕 TTFT ≤ 5 s 与单用户 TPS ≥ 80 tok/s（TPOT ≤ 12.5 ms）红线，采用 4 步工程建模法求解最优 PD 配比、最大并发会话数及三层 KV Cache 池容量。</p>
+  <p class="sub">围绕平均 TTFT（Avg）≤ 5 s 与单用户 P50 TPS ≥ 80 tok/s（P50 TPOT ≤ 12.5 ms）红线，采用 4 步工程建模法求解最优 PD 配比、最大并发会话数及三层 KV Cache 池容量。</p>
 
   <section class="goal-banner" id="goalBanner"></section>
 
@@ -249,8 +249,8 @@
       <text x="103" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">约束与输入</text>
       <rect x="33" y="68" width="140" height="68" rx="8" fill="var(--red-soft)" stroke="var(--red)" stroke-width="1.2"/>
       <text x="103" y="88" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--red)">业务 SLO 红线</text>
-      <text x="103" y="106" text-anchor="middle" font-size="11" fill="var(--text)">TTFT ≤ 5 s</text>
-      <text x="103" y="123" text-anchor="middle" font-size="11" fill="var(--text)">TPS ≥ 80 (TPOT ≤ 12.5 ms)</text>
+      <text x="103" y="106" text-anchor="middle" font-size="11" fill="var(--text)">Avg TTFT ≤ 5 s</text>
+      <text x="103" y="123" text-anchor="middle" font-size="10.2" fill="var(--text)">P50 TPS ≥ 80 (≤ 12.5 ms)</text>
 
       <rect x="33" y="148" width="140" height="80" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
       <text x="103" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">模型与负载画像</text>
@@ -263,7 +263,7 @@
         <rect class="card-bg" x="232" y="28" width="218" height="96" rx="12" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.8"/>
         <rect x="232" y="28" width="218" height="24" rx="12" fill="var(--purple-soft)"/>
         <text x="341" y="44" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--purple)">1A · Decode 离线标定（单 DP）</text>
-        <text x="341" y="70" text-anchor="middle" font-size="11.5" fill="var(--text)">TPOT(B<tspan dy="2.5" font-size="8.5">D</tspan><tspan dy="-2.5">, L) ≤ 12.5 ms</tspan></text>
+        <text x="341" y="70" text-anchor="middle" font-size="11.2" fill="var(--text)">P50 TPOT(B<tspan dy="2.5" font-size="8.5">D</tspan><tspan dy="-2.5">, L) ≤ 12.5 ms</tspan></text>
         <text x="341" y="89" text-anchor="middle" font-size="11" fill="var(--muted)">与显存容量上限 M<tspan dy="2.5" font-size="8.5">D,KV</tspan><tspan dy="-2.5"> 取小</tspan></text>
         <text x="341" y="110" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--purple)">输出：单 DP 速率 λ<tspan dy="2.5" font-size="8.5">D</tspan></text>
       </g>
@@ -274,7 +274,7 @@
         <rect x="232" y="146" width="218" height="24" rx="12" fill="var(--accent-soft)"/>
         <text x="341" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">1B · Prefill 离线标定（单 P）</text>
         <text x="341" y="188" text-anchor="middle" font-size="11.5" fill="var(--text)">服务时间 S<tspan dy="2.5" font-size="8.5">P</tspan><tspan dy="-2.5">(m, h</tspan><tspan dy="2.5" font-size="8.5">ext</tspan><tspan dy="-2.5">)</tspan></text>
-        <text x="341" y="207" text-anchor="middle" font-size="11" fill="var(--muted)">G/G/1 排队约束 TTFT ≤ 5 s</text>
+        <text x="341" y="207" text-anchor="middle" font-size="10.6" fill="var(--muted)">G/G/1 排队约束 Avg TTFT ≤ 5 s</text>
         <text x="341" y="228" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">输出：单 P 安全速率 λ<tspan dy="2.5" font-size="8.5">P</tspan></text>
       </g>
 
@@ -343,7 +343,7 @@
       <text x="123" y="336" text-anchor="middle" font-size="10" fill="var(--muted)">压低 h<tspan dy="2" font-size="7.5">ext</tspan><tspan dy="-2">、缩短 S</tspan><tspan dy="2" font-size="7.5">P</tspan><tspan dy="-2">、放大 λ</tspan><tspan dy="2" font-size="7.5">P</tspan></text>
     </svg>
     <div class="diag-bar" id="diagBar">
-      <div class="diag-bar-text" id="diagText"><strong>第一步（单实例离线标定）：</strong>将 TPOT ≤ 12.5 ms 和 TTFT ≤ 5 s 转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。</div>
+      <div class="diag-bar-text" id="diagText"><strong>第一步（单实例离线标定）：</strong>将 P50 TPOT ≤ 12.5 ms 和 Avg TTFT ≤ 5 s 两条业务红线转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。</div>
       <a class="btn active" id="diagJump" href="#ch1">前往对应章节 ↓</a>
     </div>
   </section>
@@ -356,17 +356,17 @@
     <div class="preset-bar" id="presetBar"></div>
     <div class="sub-toggle" id="caseToggle">
       <span>64 卡 SLO 统计口径：</span>
-      <button type="button" class="pill-btn active" data-case="A">情况 A（严卡 P90/P99 ≤ 12.5 ms）</button>
-      <button type="button" class="pill-btn" data-case="B">情况 B（按 Avg/P50 ≤ 12.5 ms）</button>
+      <button type="button" class="pill-btn active" data-case="B">主口径（P50 TPOT ≤ 12.5 ms，Avg TTFT ≤ 5 s）</button>
+      <button type="button" class="pill-btn" data-case="A">参考对照（严卡 P90/P99 ≤ 12.5 ms）</button>
     </div>
 
     <div class="sim-grid">
       <div class="ctrl">
-        <label>目标 TTFT SLO <span class="v" id="lblTtft">5.0 s</span></label>
+        <label>目标平均 TTFT SLO（Avg）<span class="v" id="lblTtft">5.0 s</span></label>
         <input type="range" id="inTtft" min="2" max="10" step="0.5" value="5">
       </div>
       <div class="ctrl">
-        <label>单用户 TPS SLO <span class="v" id="lblTps">80 tok/s (12.5 ms)</span></label>
+        <label>单用户 P50 TPS SLO（P50 TPOT）<span class="v" id="lblTps">80 tok/s (12.5 ms)</span></label>
         <input type="range" id="inTps" min="40" max="120" step="5" value="80">
       </div>
       <div class="ctrl">
@@ -428,7 +428,7 @@
   var MODEL_DOC = {
   "goal": {
     "title": "建模目标与输入边界",
-    "summary": "在给定已完成算子优化的典型长上下文混合注意力 MoE 模型与严格 SLO（TTFT ≤ 5 s、单用户 TPS ≥ 80 tok/s，即 TPOT ≤ 12.5 ms）条件下，面向多轮长上下文基准数据集开展 KV Cache 池容量与最优 PD 配比建模。",
+    "summary": "在给定已完成算子优化的典型长上下文混合注意力 MoE 模型与 SLO 约束（平均 TTFT ≤ 5 s、单用户 P50 TPS ≥ 80 tok/s，即 P50 TPOT ≤ 12.5 ms）条件下，面向多轮长上下文基准数据集开展 KV Cache 池容量与最优 PD 配比建模。",
     "baselineTable": {
       "title": "典型模型与 56 卡 3P1D 基线输入参数总表",
       "headers": [
@@ -541,22 +541,22 @@
           "平均上下文长度下的容量估算"
         ],
         [
-          "首 token 延迟约束",
-          "TTFT",
-          "≤ 5 s",
-          "业务 SLO"
+          "首 token 延迟约束（Avg）",
+          "TTFT̄",
+          "Avg ≤ 5 s",
+          "业务 SLO（按平均值口径）"
         ],
         [
-          "单用户生成速率约束",
-          "TPS",
-          "≥ 80 tok/s",
-          "业务 SLO"
+          "单用户生成速率约束（P50）",
+          "TPS_{user,P50}",
+          "P50 ≥ 80 tok/s",
+          "业务 SLO（按 P50 口径）"
         ],
         [
-          "单 token 生成时间约束",
-          "TPOT",
-          "≤ 12.5 ms",
-          "由单用户 TPS 约束换算"
+          "单 token 生成时间约束（P50）",
+          "TPOT_{P50}",
+          "P50 ≤ 12.5 ms",
+          "由单用户 P50 TPS 约束换算"
         ],
         [
           "实测请求并发",
@@ -625,7 +625,7 @@
     {
       "id": "ch1",
       "title": "第一章：单实例离线标定（Decode 与 Prefill 两条基础曲线）",
-      "demand": "本章建模诉求：在固定模型、并行拓扑及请求长度分布的条件下，分别确定单个 Decode DP 单元与单个 Prefill 实例在 SLO 边界内可持续支撑的请求吞吐 λ_D 和 λ_P，为 KV Cache 容量规划及 PD 配比求解提供基础参数。",
+      "demand": "本章建模诉求：在固定模型、并行拓扑及请求长度分布的条件下，以 P50 TPOT ≤ 12.5 ms 与平均 TTFT（Avg）≤ 5 s 为统一 SLO 口径，分别确定单个 Decode DP 单元与单个 Prefill 实例可持续支撑的请求吞吐 λ_D 和 λ_P。",
       "intro": "Decode 侧以单个 4 卡 DP 单元为标定对象，分析并发请求数、上下文长度、KV HBM 容量与 TPOT 的关系。Prefill 侧以单个 8 卡实例为标定对象，分析缓存命中结构、计算耗时、KV 加载与传输耗时以及排队等待对 TTFT 的影响。现有 420 并发实测数据用于单点验算，完整曲线及其参数仍需离线标定。",
       "blocks": [
         {
@@ -694,14 +694,14 @@
           }
         },
         {
-          "subtitle": "Decode 并发上限：TPOT 与 KV HBM 双重约束",
-          "formula": "B_{D,SLO} = max{B_D | T_TPOT(B_D, L̄) ≤ 12.5 ms}；B_D^max = min(B_{D,SLO}, ⌊M_{D,KV} / (L̄ · s_KV)⌋)",
-          "latex": "B_{D,\\mathrm{SLO}} = \\max\\left\\{B_D \\;\\middle|\\; T_{\\mathrm{TPOT}}(B_D, \\bar{L}) \\le 12.5\\text{ ms}\\right\\}, \\qquad B_D^{\\max} = \\min\\!\\left(B_{D,\\mathrm{SLO}},\\; \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}}} \\right\\rfloor\\right)",
-          "summary": "在给定平均上下文长度 L̄ 下，从 Decode 实测曲线中读取满足 TPOT ≤ 12.5 ms 的最大并发请求数 B_{D,SLO}。使用 D 侧单 token KV 占用估算单个请求的 KV 容量需求，将单个 DP 单元的可用 KV HBM 容量除以该需求并向下取整，得到容量上限。实际可用并发请求数 B_D^max 取时延上限与容量上限中的较小值。",
+          "subtitle": "Decode 并发上限：P50 TPOT 与 KV HBM 双重约束",
+          "formula": "B_{D,SLO} = max{B_D | T_{TPOT,P50}(B_D, L̄) ≤ 12.5 ms}；B_D^max = min(B_{D,SLO}, ⌊M_{D,KV} / (L̄ · s_KV)⌋)",
+          "latex": "B_{D,\\mathrm{SLO}} = \\max\\left\\{B_D \\;\\middle|\\; T_{\\mathrm{TPOT,P50}}(B_D, \\bar{L}) \\le 12.5\\text{ ms}\\right\\}, \\qquad B_D^{\\max} = \\min\\!\\left(B_{D,\\mathrm{SLO}},\\; \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}}} \\right\\rfloor\\right)",
+          "summary": "在给定平均上下文长度 L̄ 下，按 P50 TPOT ≤ 12.5 ms（单用户 P50 TPS ≥ 80 tok/s）从 Decode 标定曲线中读取最大并发请求数 B_{D,SLO}。再将单个 DP 单元可用 KV HBM 容量除以单请求 KV 驻留量并向下取整得到容量上限，两者取小即为可用并发上限 B_D^max。",
           "params": [
             {
               "sym": "B_{D,SLO}",
-              "meaning": "给定平均上下文长度时，满足 TPOT ≤ 12.5 ms 时延约束的单 DP 最大并发请求数，单位为 req/DP。"
+              "meaning": "给定平均上下文长度时，满足 P50 TPOT ≤ 12.5 ms 时延约束的单 DP 最大并发请求数，单位为 req/DP。"
             },
             {
               "sym": "B_D",
@@ -835,10 +835,10 @@
           }
         },
         {
-          "subtitle": "Prefill 排队模型：请求负载与首 token 延迟",
+          "subtitle": "Prefill 排队模型：请求负载与平均首 token 延迟（Avg）",
           "formula": "G/G/1：TTFT̄ = W_q + S_P ≈ S_P · (1 + ρ_P / (1 - ρ_P) · (C_a² + C_s²) / 2) ≤ 5 s",
           "latex": "\\overline{\\mathrm{TTFT}} = W_q + S_P \\approx S_P \\left(1 + \\frac{\\rho_P}{1 - \\rho_P} \\cdot \\frac{C_a^2 + C_s^2}{2}\\right) \\le 5\\text{ s}",
-          "summary": "将单个 Prefill 实例近似为 G/G/1 等效单服务台，平均首 token 延迟 TTFT̄ 等于平均排队等待时间 W_q 与平均服务时间 S_P 之和。利用实例利用率、请求到达间隔及服务时间的平方变异系数估算平均排队等待时间，通过扫描请求到达率标定 TTFT̄ 随利用率变化的曲线，并检查 TTFT̄ ≤ 5 s 的约束。该近似用于均值建模，尾延迟需要单独测量。",
+          "summary": "将单个 Prefill 实例近似为 G/G/1 等效单服务台，平均首 token 延迟 TTFT̄（Avg）等于平均排队等待时间 W_q 与平均服务时间 S_P 之和。按 Avg TTFT ≤ 5 s 确定 Prefill 侧可承载的安全利用率与请求吞吐；尾延迟分布单独监测而不作为本轮 SLO 判定口径。",
           "params": [
             {
               "sym": "G/G/1",
@@ -1020,7 +1020,7 @@
             "Decode",
             "投机解码折算系数",
             "α",
-            "按部署设定值代入（56 卡基线折算 ≈ 2.19–2.30）",
+            "按部署设定值代入（56 卡基线 P50 折算 ≈ 2.19–2.30）",
             "保持原生 MTP，不单独标定"
           ],
           [
@@ -2690,15 +2690,15 @@
           '<div class="tpot-svg-wrap" id="offTpotWrap"><svg class="tpot-svg" id="offTpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="offTpotTip"></div></div>' +
           '<div class="tpot-legend" id="offTpotLegend"></div>' +
           '<div id="offTpotTbl"></div>' +
-          '<div class="tpot-note">口径说明：合成重复语料下原生 MTP 草稿几乎全部被接受（单步耗时与实测有效 TPOT 比值约为 3.96–4.00），因此离线标定统一采集与 α 无关的原始单步耗时 T<sub>step</sub>(B<sub>D</sub>, L)（服务端 ITL 与客户端 SSE P50 偏差仅 0.001–0.02 ms）。切换上方 α 设定值即可直接按 TPOT = T<sub>step</sub> / α 求解各长度的 SLO 边界 B<sub>D,SLO</sub>，并与显存容量上限取小。</div>' +
+          '<div class="tpot-note">口径说明：合成重复语料下原生 MTP 草稿几乎全部被接受（单步耗时与实测有效 TPOT 比值约为 3.96–4.00），因此离线标定统一采集与 α 无关的原始单步耗时 T<sub>step</sub>(B<sub>D</sub>, L)（服务端 ITL 与客户端 SSE P50 偏差仅 0.001–0.02 ms）。因稳态下服务端 T<sub>step</sub> 与客户端 SSE P50 高度一致，切换上方 α 设定值即可直接按 P50 TPOT = T<sub>step</sub> / α 求解各长度的 P50 SLO 边界 B<sub>D,SLO</sub>，并与显存容量上限取小。</div>' +
         '</div>' +
         '<div class="src-pane" id="tpotPaneOnline">' +
           '<div class="tpot-head"><h3>56 卡 3P1D 实测 1s 粒度 TPOT 曲线（n = 1,500 s）</h3><span style="font-size:11.5px;color:var(--muted)">混跑在途上下文约 151K–178K tokens · 25 分钟全量采样</span></div>' +
           '<div class="tpot-kpis">' +
-            '<div class="tpot-kpi"><div class="lbl">空载截距 T<sub>0</sub></div><div class="val">6.61 ms</div><div class="sub">P50 线性拟合（均值拟合 6.63 ms）</div></div>' +
-            '<div class="tpot-kpi"><div class="lbl">并发斜率 k<sub>D</sub></div><div class="val">0.244 ms/(req·DP)</div><div class="sub">拟合优度 R<sup>2</sup> = 0.925（n = 1,500 s）</div></div>' +
-            '<div class="tpot-kpi"><div class="lbl">均值达标上限 B<sub>D,SLO</sub></div><div class="val">23.1 req/DP</div><div class="sub">TPOT ≤ 12.5 ms（单用户 TPS ≥ 80）</div></div>' +
-            '<div class="tpot-kpi"><div class="lbl">含 P90 抖动裕量建议</div><div class="val">19–21 req/DP</div><div class="sub">分桶 P90 ≤ 12.5 ms（P50 曲线交点 24.2）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">P50 空载截距 T<sub>0</sub></div><div class="val">6.61 ms</div><div class="sub">P50 线性拟合（R<sup>2</sup> = 0.925，n = 1,500 s）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">P50 并发斜率 k<sub>D</sub></div><div class="val">0.244 ms/(req·DP)</div><div class="sub">均值斜率 0.254 供对照</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">P50 达标上限 B<sub>D,SLO</sub></div><div class="val">24.2 req/DP</div><div class="sub">P50 TPOT ≤ 12.5 ms（P50 TPS ≥ 80）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">均值 / P90 参考对照</div><div class="val">23.1 / 19.5</div><div class="sub">均值交点 23.1；分桶 P90 ≤ 12.5 ms 约 19.5</div></div>' +
           '</div>' +
           '<div class="tpot-tabs" id="tpotTabs">' +
             '<button type="button" class="pill-btn active" data-tv="tpot">TPOT (ms) vs 单 DP 并发 B<sub>D</sub></button>' +
@@ -2707,7 +2707,7 @@
           '</div>' +
           '<div class="tpot-svg-wrap" id="tpotSvgWrap"><svg class="tpot-svg" id="tpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="tpotTip"></div></div>' +
           '<div class="tpot-legend" id="tpotLegend"></div>' +
-          '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 并发请求数 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。该曲线用于与左侧「离线标定曲线」交叉核验线上等效 α（约为 2.19–2.30）。</div>' +
+          '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 并发请求数 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。主 SLO 口径为 P50 TPOT ≤ 12.5 ms（对应 P50 TPS ≥ 80 tok/s/user）。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)，达标交点约 24.2 req/DP（均值交点 23.1 与 P90 约 19.5 仅作参考）。该曲线用于与左侧「离线标定曲线」交叉核验线上等效 α（约为 2.19–2.30）。</div>' +
         '</div>' +
       '</div>';
       inner += renderSopDetails(SOP_DATA.decode);
@@ -2735,7 +2735,7 @@
           '<div id="pfOffTbl"></div>' +
         '</div>' +
         '<div class="src-pane" id="pfPaneOnline">' +
-          '<div class="tpot-head"><h3>56 卡 3P1D 线上实测 TTFT 分段与回源特征</h3><span style="font-size:11.5px;color:var(--muted)">混跑 420 并发 · 25 分钟全量汇总</span></div>' +
+          '<div class="tpot-head"><h3>56 卡 3P1D 线上实测 TTFT 分段与回源特征</h3><span style="font-size:11.5px;color:var(--muted)">TTFT 主口径：Avg ≤ 5 s · 混跑 420 并发 · 25 分钟汇总</span></div>' +
           '<div class="tpot-kpis">' +
             '<div class="tpot-kpi"><div class="lbl">平均排队等待 W<sub>q</sub></div><div class="val">2.732 s</div><div class="sub">3P 各机均值 1.74 / 4.04 / 2.40 s</div></div>' +
             '<div class="tpot-kpi"><div class="lbl">平均 Prefill 计算</div><div class="val">1.325 s</div><div class="sub">P50 0.72 / P90 1.58 / P99 2.44 s</div></div>' +
@@ -2800,8 +2800,8 @@
     kpiEl.innerHTML =
       '<div class="tpot-kpi"><div class="lbl">128K 空载截距 ' + (isRaw ? 'T<sub>step,0</sub>' : 'T<sub>0</sub>') + '</div><div class="val">' + (c128.t0 / alpha).toFixed(2) + ' ms</div><div class="sub">原始单步 ' + c128.t0.toFixed(2) + ' ms（R<sup>2</sup>=' + c128.r2.toFixed(4) + '）</div></div>' +
       '<div class="tpot-kpi"><div class="lbl">128K 并发斜率 ' + (isRaw ? 'k<sub>step</sub>' : 'k<sub>D</sub>') + '</div><div class="val">' + (c128.k / alpha).toFixed(3) + ' ms/(req·DP)</div><div class="sub">原始斜率 ' + c128.k.toFixed(3) + ' ms/(req·DP)</div></div>' +
-      '<div class="tpot-kpi"><div class="lbl">128K 双边界并发上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (Math.min(slo128, c128.kvCap90).toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? 'KV 90% 上限 27.5 req/DP' : ('SLO ' + slo128.toFixed(1) + ' / KV 90% ' + c128.kvCap90.toFixed(1))) + '</div></div>' +
-      '<div class="tpot-kpi"><div class="lbl">256K 双边界并发上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (eff256.toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? '实测 14.53 达 90.8% 显存' : ('受 KV 上限约束（SLO ' + slo256.toFixed(1) + '）')) + '</div></div>';
+      '<div class="tpot-kpi"><div class="lbl">128K P50 双边界上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (Math.min(slo128, c128.kvCap90).toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? 'KV 90% 上限 27.5 req/DP' : ('SLO ' + slo128.toFixed(1) + ' / KV 90% ' + c128.kvCap90.toFixed(1))) + '</div></div>' +
+      '<div class="tpot-kpi"><div class="lbl">256K P50 双边界上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (eff256.toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? '实测 14.53 达 90.8% 显存' : ('受 KV 上限约束（SLO ' + slo256.toFixed(1) + '）')) + '</div></div>';
 
     var W = 860, H = 340, pad = { l: 60, r: 30, t: 24, b: 46 };
     var pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
@@ -2824,11 +2824,11 @@
     out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
     out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
     out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">单 DP 活跃解码并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
-    out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">' + (isRaw ? '原始单步耗时 Tstep (ms)' : ('折算 TPOT = Tstep / ' + alpha.toFixed(1) + ' (ms)')) + '</text>');
+    out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">' + (isRaw ? '原始单步耗时 Tstep (ms)' : ('折算 P50 TPOT = Tstep / ' + alpha.toFixed(1) + ' (ms)')) + '</text>');
 
     if (!isRaw && 12.5 >= yMin && 12.5 <= yMax) {
       out.push('<line x1="' + pad.l + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(12.5).toFixed(1) + '" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="7 5"/>');
-      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">SLO 红线 12.5 ms (TPS = 80 tok/s)</text>');
+      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">P50 TPOT SLO 红线 12.5 ms (P50 TPS = 80 tok/s)</text>');
     }
 
     curves.forEach(function(c, ci) {
@@ -2855,7 +2855,7 @@
           '<strong>定长 ' + c.label + '（L<sub>eff</sub>≈' + Math.round(p[5]/1000) + 'K）</strong><br>' +
           '实测并发：' + p[0] + ' req/DP<br>' +
           '原始 T<sub>step</sub> / SSE P50：' + p[1] + ' / ' + p[2] + ' ms<br>' +
-          (isRaw ? '' : ('折算 TPOT（α=' + alpha.toFixed(1) + '）：' + (p[1]/alpha).toFixed(2) + ' ms<br>')) +
+          (isRaw ? '' : ('折算 P50 TPOT（α=' + alpha.toFixed(1) + '）：' + (p[1]/alpha).toFixed(2) + ' ms<br>')) +
           'KV 峰值占用：' + (p[3]*100).toFixed(1) + '%（零抢占）'
         );
       });
@@ -2867,11 +2867,11 @@
 
     leg.innerHTML = curves.map(function(c) {
       return '<span><i style="background:' + (CURVE_COLORS[c.label]||"#2563eb") + '"></i>' + c.label + '（R<sup>2</sup>=' + c.r2.toFixed(4) + '）</span>';
-    }).join("") + (isRaw ? '' : '<span><i style="background:var(--red)"></i>SLO 12.5 ms</span>');
+    }).join("") + (isRaw ? '' : '<span><i style="background:var(--red)"></i>P50 TPOT SLO 12.5 ms</span>');
 
     var tblRows = curves.map(function(c) {
       var bSlo = ((12.5 * alpha) - c.t0) / c.k;
-      var bind = isRaw ? "—" : (c.kvCap90 < bSlo ? "KV 容量受限" : "计算 SLO 受限");
+      var bind = isRaw ? "—" : (c.kvCap90 < bSlo ? "KV 容量受限" : "P50 TPOT SLO 受限");
       return [
         c.label,
         String(c.nPts),
@@ -2885,7 +2885,7 @@
     });
     tblEl.innerHTML = renderTable({
       title: "定长正交标定拟合系数与双边界对照（α = " + alpha.toFixed(1) + "）",
-      headers: ["长度档", "档位数", "原始 T_{step}(ms)", "R²", "折算 TPOT(ms)", "计算 B_{D,SLO}", "KV 90% 上限", "主导边界"],
+      headers: ["长度档", "档位数", "原始 T_{step}(ms)", "R²", "折算 P50 TPOT(ms)", "P50 B_{D,SLO}", "KV 90% 上限", "主导边界"],
       rows: tblRows
     });
   }
@@ -3059,7 +3059,7 @@
         title: "56 卡 3P1D 线上混跑实测 vs 离线隔离标定对照",
         headers: ["观测维度", "56 卡 3P1D 线上实测", "离线隔离标定参考", "工程含义"],
         rows: [
-          ["端到端平均 TTFT", o.e2eTtftAvg + " s（P99 52.80 s）", "留出集均值 0.654 s（P99 2.641 s）", "线上延迟增量主要来自排队与集中回源"],
+          ["端到端平均 TTFT（Avg SLO ≤ 5 s）", o.e2eTtftAvg + " s（P99 52.80 s 供参考）", "留出集均值 0.654 s（P99 2.641 s）", "线上延迟增量主要来自排队与集中回源"],
           ["TTFT 变异系数", "总 CV² = " + o.cv2Ttft, "纯服务 C_s² = 0.413", "到达突发（C_a² = " + o.ca2 + "）与回源波峰放大排队方差"],
           ["P 侧 TTFT 拆解", "排队 " + o.wqAvg + " s + 计算 " + o.pfAvg + " s（P 端合计 " + o.pTtftAvg + " s）", "t_{sched,e2e} p50 = 0.357 s", "高负载下排队等待占比达 63%"],
           ["分层命中结构", "本地 " + o.hLocal + "% / L2 " + o.hExt + "% / 未命中 " + o.mRate + "%", "可按 h_L1、h_ext、m 三态可控注入", "外部 L2 回源占比 70.9%，是 P 侧主瓶颈"],
@@ -3162,7 +3162,7 @@
       out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
       out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
       out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">单 DP 活跃解码并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
-      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 TPOT (ms)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 P50 TPOT (ms)</text>');
 
       // P10-P90 band
       var bins = TPOT_DATA.bins;
@@ -3179,14 +3179,17 @@
 
       // SLO line 12.5 ms
       out.push('<line x1="' + pad.l + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(12.5).toFixed(1) + '" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="7 5"/>');
-      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">SLO 红线 12.5 ms (TPS = 80 tok/s)</text>');
+      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">P50 TPOT SLO 红线 12.5 ms (P50 TPS = 80 tok/s)</text>');
 
-      // Vertical markers for P90 margin (~19.5) and Avg crossing
-      var xCross = TPOT_DATA.bdCrossAvg;
-      out.push('<line x1="' + sx(19.5).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(19.5).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--amber)" stroke-width="1.2" stroke-dasharray="4 4"/>');
-      out.push('<text x="' + (sx(19.5) - 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" text-anchor="end" font-size="10.2" font-weight="700" fill="var(--amber)">P90 裕量 ≈19.5</text>');
-      out.push('<line x1="' + sx(xCross).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(xCross).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="4 4"/>');
-      out.push('<text x="' + (sx(xCross) + 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" font-size="10.2" font-weight="700" fill="var(--red)">均值交点 ' + xCross.toFixed(1) + '</text>');
+      // Primary vertical marker: P50 crossing (24.2); subtle reference markers: Avg (23.1) and P90 (19.5)
+      var xCrossP50 = TPOT_DATA.bdCrossP50;
+      var xCrossAvg = TPOT_DATA.bdCrossAvg;
+      out.push('<line x1="' + sx(19.5).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(19.5).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--amber)" stroke-width="1" stroke-dasharray="3 4" opacity="0.7"/>');
+      out.push('<text x="' + (sx(19.5) - 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" text-anchor="end" font-size="10" fill="var(--amber)">P90 参考 ≈19.5</text>');
+      out.push('<line x1="' + sx(xCrossAvg).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(xCrossAvg).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--purple)" stroke-width="1" stroke-dasharray="3 4" opacity="0.7"/>');
+      out.push('<text x="' + (sx(xCrossAvg) - 3).toFixed(1) + '" y="' + (H - pad.b - 19) + '" text-anchor="end" font-size="9.8" fill="var(--purple)">均值参考 ' + xCrossAvg.toFixed(1) + '</text>');
+      out.push('<line x1="' + sx(xCrossP50).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(xCrossP50).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--red)" stroke-width="1.6" stroke-dasharray="5 4"/>');
+      out.push('<text x="' + (sx(xCrossP50) + 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" font-size="10.4" font-weight="700" fill="var(--red)">P50 交点 ' + xCrossP50.toFixed(1) + '</text>');
 
       // OLS linear fit line (P50)
       var y0 = TPOT_DATA.fitP50.intercept;
@@ -3209,7 +3212,7 @@
         '<span><i style="background:var(--cyan);border-top:1px dashed var(--cyan)"></i>OLS 拟合 (' + TPOT_DATA.fitP50.intercept.toFixed(2) + ' + ' + TPOT_DATA.fitP50.slope.toFixed(3) + '·B<sub>D</sub>)</span>' +
         '<span><i class="band" style="background:var(--accent)"></i>P10–P90 分布带</span>' +
         '<span><i class="dot" style="background:var(--muted);opacity:0.45"></i>1s 原始采样</span>' +
-        '<span><i style="background:var(--red)"></i>SLO 12.5 ms</span>';
+        '<span><i style="background:var(--red)"></i>P50 TPOT SLO 12.5 ms</span>';
     } else if (curTpotView === "tps") {
       var xMin2 = 0, xMax2 = 30, yMin2 = 60, yMax2 = 180;
       var sx2 = function(v) { return pad.l + ((v - xMin2) / (xMax2 - xMin2)) * pw; };
@@ -3230,7 +3233,7 @@
 
       // SLO 80 tok/s
       out.push('<line x1="' + pad.l + '" y1="' + sy2(80).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy2(80).toFixed(1) + '" stroke="var(--green)" stroke-width="1.8" stroke-dasharray="7 5"/>');
-      out.push('<text x="' + (W - pad.r - 8) + '" y="' + (sy2(80) - 6).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="var(--green)">SLO 下限 80 tok/s/user</text>');
+      out.push('<text x="' + (W - pad.r - 8) + '" y="' + (sy2(80) - 6).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="var(--green)">P50 TPS SLO 下限 80 tok/s/user</text>');
 
       var bins2 = TPOT_DATA.bins;
       out.push('<path d="' + linePath(bins2, function(b){return sx2(b.bdAvg);}, function(b){return sy2(b.tpsAvg);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.6"/>');
@@ -3240,7 +3243,7 @@
 
       leg.innerHTML =
         '<span><i style="background:var(--accent)"></i>分桶实测单用户 TPS</span>' +
-        '<span><i style="background:var(--green)"></i>SLO 下限 80 tok/s/user</span>';
+        '<span><i style="background:var(--green)"></i>P50 TPS SLO 下限 80 tok/s/user</span>';
     } else {
       // 0-25 min dual-axis timeline
       var xMin3 = 0, xMax3 = 25, yLMin = 4, yLMax = 16, yRMin = 0, yRMax = 30;
@@ -3264,7 +3267,7 @@
       out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--accent)" stroke-width="1.2"/>');
       out.push('<line x1="' + (W - pad.r) + '" y1="' + pad.t + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--purple)" stroke-width="1.2"/>');
       out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">压测时间 (分钟，每 10 个 1s 桶均值)</text>');
-      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 TPOT (ms)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 P50 TPOT (ms)</text>');
       out.push('<text x="' + (W - 14) + '" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--purple)" transform="rotate(90 ' + (W - 14) + ' ' + (pad.t + ph / 2) + ')">单 DP 并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
 
       // SLO 12.5 ms line
@@ -3272,19 +3275,21 @@
 
       var tl = TPOT_DATA.timeline;
       out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syR(d[1]);}) + '" fill="none" stroke="var(--purple)" stroke-width="1.8" opacity="0.85"/>');
-      out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syL(d[2]);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.1"/>');
+      out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syL(d[2]);}) + '" fill="none" stroke="var(--purple)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.45"/>');
+      out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syL(d[3]);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.2"/>');
 
       // Interactive invisible hit dots every 3rd point
       tl.forEach(function(d, idx) {
         if (idx % 3 === 0) {
-          out.push('<circle class="tpot-pt" data-kind="tl" data-idx="' + idx + '" cx="' + sx3(d[0]).toFixed(1) + '" cy="' + syL(d[2]).toFixed(1) + '" r="6" fill="transparent" style="cursor:pointer"/>');
+          out.push('<circle class="tpot-pt" data-kind="tl" data-idx="' + idx + '" cx="' + sx3(d[0]).toFixed(1) + '" cy="' + syL(d[3]).toFixed(1) + '" r="6" fill="transparent" style="cursor:pointer"/>');
         }
       });
 
       leg.innerHTML =
-        '<span><i style="background:var(--accent)"></i>左轴：瞬时 TPOT (ms)</span>' +
+        '<span><i style="background:var(--accent)"></i>左轴：瞬时 P50 TPOT (ms)</span>' +
+        '<span><i style="background:var(--purple);opacity:0.55"></i>左轴虚线：均值 TPOT 参考</span>' +
         '<span><i style="background:var(--purple)"></i>右轴：单 DP 活跃并发 B<sub>D</sub> (req/DP)</span>' +
-        '<span><i style="background:var(--red)"></i>SLO 红线 12.5 ms</span>';
+        '<span><i style="background:var(--red)"></i>P50 SLO 红线 12.5 ms</span>';
     }
 
     svg.innerHTML = out.join("");
@@ -3330,7 +3335,7 @@
   // Interactive Architecture Diagram
   var DIAG_STEPS = {
     s1: {
-      html: '<strong>第一步（单实例离线标定）：</strong>将 TPOT ≤ 12.5 ms 和 TTFT ≤ 5 s 两条业务红线转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。',
+      html: '<strong>第一步（单实例离线标定）：</strong>将 P50 TPOT ≤ 12.5 ms 和 Avg TTFT ≤ 5 s 两条业务红线转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。',
       href: '#ch1'
     },
     s2: {
@@ -3391,12 +3396,12 @@
       label: "64 卡 1:1 稳态验算（240 并发，情况 A/B）",
       ttft: 5.0, tps: 80, cards: 64, isl: 126, osl: 938, think: 11.5, mode: "none",
       sKvKiB: 40.47, gp: 8, gd: 4, mPKv: 243.36, mDKv: 230.39, mL2: 7760,
-      note: "64 卡稳态实测：h_L1=81.7%、h_ext=13.75%（波峰 22.2%）、m=4.53%、TTFT=4.84 s、T_decode=10.80 s、T_think≈11.48 s。切换上方情况 A/B 可对照严格 P90/P99 与 Avg/P50 两种 TPOT 口径。"
+      note: "64 卡稳态实测：h_L1=81.7%、h_ext=13.75%（波峰 22.2%）、m=4.53%、TTFT=4.84 s（Avg）、T_decode=10.80 s、T_think≈11.48 s。默认按主口径（P50 TPOT ≤ 12.5 ms，Avg TTFT ≤ 5 s）计算，可切换对照严卡 P90/P99。"
     }
   ];
 
   var curPreset = "p56_base";
-  var curCase = "A";
+  var curCase = "B";
 
   var presetBar = document.getElementById("presetBar");
   PRESETS.forEach(function(p) {
@@ -3469,11 +3474,11 @@
       if (curCase === "A") {
         gP = 32; gD = 32; rpsCluster = 8.95; cMax = 248; bottleneck = "P/D 双侧贴边（严卡 P90/P99）";
         dActGiB = 102.9 * kvPerReq;
-        noteText = "情况 A（严格 P90/P99 ≤ 12.5 ms）：32 卡 D 在 d_running=103（12.9 req/DP）时 ITL P50=11.49 / P90=12.13 / P99=12.92 ms，λ_D≈9.0–9.5 req/s；32 卡 P TTFT Avg=4.84 s，λ_P≈8.8–9.2 req/s；1:1（32P:32D）接近最优，C_max≈240–260。";
+        noteText = "参考对照（严卡 P90/P99 ≤ 12.5 ms）：32 卡 D 在 d_running=103（12.9 req/DP）时 ITL P50=11.49 / P90=12.13 / P99=12.92 ms，λ_D≈9.0–9.5 req/s；32 卡 P Avg TTFT=4.84 s，λ_P≈8.8–9.2 req/s；1:1（32P:32D）接近最优，C_max≈240–260。";
       } else {
         gP = 40; gD = 24; rpsCluster = 11.0; cMax = 298; bottleneck = "Prefill 受限（需偏向 1.6:1）";
         dActGiB = 123.8 * kvPerReq;
-        noteText = "情况 B（按 Avg/P50 ≤ 12.5 ms）：ITL P50 外推至 12.5 ms 对应每 DP 约 20–22 并发（32 卡 D λ_D≈14–15 req/s），而 P 仍卡在 λ_P≈9.0 req/s；最优配比 40P:24D（1.6:1），总 RPS 约 11.0 req/s，C_max≈300。";
+        noteText = "主口径（P50 TPOT ≤ 12.5 ms，Avg TTFT ≤ 5 s）：ITL P50 外推至 12.5 ms 对应每 DP 约 20–22 并发（32 卡 D λ_D≈14–15 req/s），而 P 仍卡在 Avg TTFT 约束下的 λ_P≈9.0 req/s；最优配比 40P:24D（1.6:1），总 RPS 约 11.0 req/s，C_max≈300。";
       }
       hHbmPct = mode === "none" ? 81.7 : (mode === "peer" ? 85.0 : 91.0);
       l2DropPct = mode === "none" ? 0 : (mode === "peer" ? 18 : 51);
