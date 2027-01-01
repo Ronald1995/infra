@@ -140,6 +140,25 @@
   tbody tr:hover td { background: var(--accent-soft); }
   .ch-note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 9px 13px; font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
   .badge-todo { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--amber-soft); color: var(--amber); white-space: nowrap; }
+  .tpot-panel { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+  .tpot-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .tpot-head h3 { margin: 0; font-size: 14.5px; color: var(--text); }
+  .tpot-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 12px; }
+  @media (max-width: 820px) { .tpot-kpis { grid-template-columns: repeat(2, 1fr); } }
+  .tpot-kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; }
+  .tpot-kpi .lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .tpot-kpi .val { font-size: 16px; font-weight: 800; color: var(--accent); margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .tpot-kpi .sub { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .tpot-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tpot-svg-wrap { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+  .tpot-svg { width: 100%; height: auto; display: block; }
+  .tpot-tip { position: absolute; pointer-events: none; display: none; background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; padding: 7px 10px; font-size: 11.5px; line-height: 1.5; box-shadow: var(--shadow); z-index: 10; white-space: nowrap; }
+  .tpot-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 11.5px; color: var(--muted); align-items: center; }
+  .tpot-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .tpot-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+  .tpot-legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
+  .tpot-legend i.band { width: 12px; height: 10px; border-radius: 2px; opacity: 0.25; }
+  .tpot-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
   .badge-meas { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green); white-space: nowrap; }
 </style>
 </head>
@@ -668,15 +687,15 @@
             "Decode",
             "时间截距",
             "T_0(L̄)",
-            "待补充（离线标定项）",
-            "固定上下文长度扫描并发后拟合"
+            "≈ 6.61 ms（1s 在途拟合，R²=0.925；定长扫参待补充）",
+            "由 25 分钟 1s 采样拟合得到空载截距"
           ],
           [
             "Decode",
             "并发时间斜率",
             "k_D(L̄)",
-            "待补充（离线标定项）",
-            "拟合并发增加产生的边际时间开销"
+            "≈ 0.244 ms/(req·DP)（1s 拟合；定长扫参待补充）",
+            "均值拟合为 0.254 ms/(req·DP)"
           ],
           [
             "Decode",
@@ -1386,13 +1405,13 @@
       [
         "T_0(L̄)",
         "平均驻留序列长度为 L̄ 时的解码基础迭代耗时",
-        "待补充",
+        "已有 1s 在途拟合（6.61 ms）；定长分组扫参待补充",
         "固定模型、并行配置和解码策略，在低并发条件下扫描上下文长度，记录单次解码迭代耗时及 ITL 分布，拟合基础耗时随序列长度变化的曲线。"
       ],
       [
         "k_D(L̄)",
         "不同平均驻留序列长度下，解码迭代耗时随每 DP 活跃请求数变化的斜率",
-        "待补充",
+        "已有 1s 在途拟合（0.244 ms/(req·DP)）；定长分组扫参待补充",
         "按上下文长度分组扫描每 DP 解码并发，记录迭代耗时及 ITL 的 Avg、P50、P90、P99，拟合各负载区间的斜率并识别非线性区间。"
       ],
       [
@@ -1557,6 +1576,25 @@
       if (bl.desc) inner += '<p class="formula-desc">' + escMath(bl.desc) + '</p>';
       inner += '</div>';
     });
+    if (ch.id === "ch1") {
+      inner += '<div class="tpot-panel" id="tpotPanel">' +
+        '<div class="tpot-head"><h3>56 卡 3P1D 实测 1s 粒度 TPOT 标定曲线（n = 1,500 s）</h3><span style="font-size:11.5px;color:var(--muted)">平均在途上下文约 166K tokens · 25 分钟全量采样</span></div>' +
+        '<div class="tpot-kpis">' +
+          '<div class="tpot-kpi"><div class="lbl">空载截距 T<sub>0</sub></div><div class="val">6.61 ms</div><div class="sub">P50 线性拟合（均值拟合 6.63 ms）</div></div>' +
+          '<div class="tpot-kpi"><div class="lbl">并发斜率 k<sub>D</sub></div><div class="val">0.244 ms/(req·DP)</div><div class="sub">拟合优度 R<sup>2</sup> = 0.925（n = 1,500 s）</div></div>' +
+          '<div class="tpot-kpi"><div class="lbl">均值达标上限 B<sub>D,SLO</sub></div><div class="val">23.1 req/DP</div><div class="sub">TPOT ≤ 12.5 ms（单用户 TPS ≥ 80）</div></div>' +
+          '<div class="tpot-kpi"><div class="lbl">含 P90 抖动裕量建议</div><div class="val">19–21 req/DP</div><div class="sub">分桶 P90 ≤ 12.5 ms（P50 曲线交点 24.2）</div></div>' +
+        '</div>' +
+        '<div class="tpot-tabs" id="tpotTabs">' +
+          '<button type="button" class="pill-btn active" data-tv="tpot">TPOT (ms) vs 单 DP 并发 B<sub>D</sub></button>' +
+          '<button type="button" class="pill-btn" data-tv="tps">单用户 TPS vs 单 DP 并发 B<sub>D</sub></button>' +
+          '<button type="button" class="pill-btn" data-tv="time">0–25 min 实测时序演进</button>' +
+        '</div>' +
+        '<div class="tpot-svg-wrap" id="tpotSvgWrap"><svg class="tpot-svg" id="tpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="tpotTip"></div></div>' +
+        '<div class="tpot-legend" id="tpotLegend"></div>' +
+        '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 运行并发 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。因在途上下文随时间小幅波动（151K–178K tokens），定长分组离线扫参仍可进一步细化不同 L 下的斜率变化。</div>' +
+      '</div>';
+    }
     if (ch.table) inner += renderTable(ch.table);
     if (ch.note) inner += '<div class="ch-note">' + escMath(ch.note) + '</div>';
     sec.innerHTML = inner;
@@ -1569,6 +1607,227 @@
     '<h2>' + escMath(mp.title) + '</h2>' +
     '<div class="demand-box">' + escMath(mp.demand) + '</div>' +
     renderTable({ title: "", headers: mp.headers, rows: mp.rows });
+
+  // Real 1s TPOT Curve Data & Interactive SVG Chart
+  var TPOT_DATA = {"nTotal":1500,"fitP50":{"n":1500,"intercept":6.609,"slope":0.2439,"r2":0.9254},"fitAvg":{"n":1500,"intercept":6.627,"slope":0.2543,"r2":0.8803},"bdCrossAvg":23.1,"bdCrossP50":24.2,"bins":[{"bMin":0,"bMax":2,"n":8,"bdAvg":0.58,"tpotAvg":6.02,"tpotP50":5.94,"tpotP10":5.66,"tpotP90":6.55,"itlAvg":7.04,"tpsAvg":166.98},{"bMin":2,"bMax":4,"n":11,"bdAvg":3.18,"tpotAvg":7.14,"tpotP50":7.05,"tpotP10":6.82,"tpotP90":7.79,"itlAvg":7.63,"tpsAvg":140.51},{"bMin":4,"bMax":6,"n":15,"bdAvg":5.03,"tpotAvg":7.83,"tpotP50":7.73,"tpotP10":7.52,"tpotP90":8.2,"itlAvg":7.98,"tpsAvg":127.81},{"bMin":6,"bMax":8,"n":61,"bdAvg":7.32,"tpotAvg":8.59,"tpotP50":8.51,"tpotP10":8.21,"tpotP90":9.27,"itlAvg":8.79,"tpsAvg":116.61},{"bMin":8,"bMax":10,"n":189,"bdAvg":9.03,"tpotAvg":8.85,"tpotP50":8.81,"tpotP10":8.54,"tpotP90":9.22,"itlAvg":8.97,"tpsAvg":113.1},{"bMin":10,"bMax":12,"n":65,"bdAvg":10.64,"tpotAvg":9.41,"tpotP50":9.24,"tpotP10":8.82,"tpotP90":10.2,"itlAvg":9.74,"tpsAvg":106.7},{"bMin":12,"bMax":14,"n":29,"bdAvg":12.88,"tpotAvg":10.16,"tpotP50":9.83,"tpotP10":9.51,"tpotP90":10.64,"itlAvg":10.24,"tpsAvg":98.61},{"bMin":14,"bMax":16,"n":47,"bdAvg":15.05,"tpotAvg":10.39,"tpotP50":10.15,"tpotP10":9.77,"tpotP90":11.43,"itlAvg":10.7,"tpsAvg":96.56},{"bMin":16,"bMax":18,"n":62,"bdAvg":17.12,"tpotAvg":11.1,"tpotP50":10.81,"tpotP10":10.34,"tpotP90":12.2,"itlAvg":11.46,"tpsAvg":90.52},{"bMin":18,"bMax":20,"n":118,"bdAvg":19.11,"tpotAvg":11.47,"tpotP50":11.22,"tpotP10":10.77,"tpotP90":12.46,"itlAvg":11.93,"tpsAvg":87.46},{"bMin":20,"bMax":22,"n":232,"bdAvg":21.24,"tpotAvg":12.17,"tpotP50":11.92,"tpotP10":11.44,"tpotP90":12.88,"itlAvg":12.18,"tpsAvg":82.4},{"bMin":22,"bMax":24,"n":412,"bdAvg":23,"tpotAvg":12.48,"tpotP50":12.22,"tpotP10":11.91,"tpotP90":13.24,"itlAvg":12.4,"tpsAvg":80.28},{"bMin":24,"bMax":26,"n":213,"bdAvg":24.84,"tpotAvg":12.86,"tpotP50":12.62,"tpotP10":12.14,"tpotP90":13.73,"itlAvg":12.65,"tpsAvg":77.98},{"bMin":26,"bMax":28,"n":36,"bdAvg":26.68,"tpotAvg":12.97,"tpotP50":12.78,"tpotP10":12.32,"tpotP90":13.67,"itlAvg":12.64,"tpsAvg":77.24}],"scatter":[[0.13,5.94,5.75],[0.34,5.77,5.88],[0.39,5.55,5.47],[0.67,5.7,5.66],[1.11,6.01,5.98],[3.33,6.87,6.77],[2.3,6.34,6.34],[2.62,7.07,7.1],[3.75,7.79,7.66],[3.94,7.85,7.75],[3.57,7.59,7.41],[4.37,7.92,7.75],[5.41,8.2,7.71],[4.01,7.51,7.55],[3.96,7.12,7.07],[4.18,7.48,7.1],[5.15,7.63,7.55],[4.96,7.66,7.6],[5.72,8,7.9],[6.41,8.53,8.48],[6.09,8.1,8.18],[5.54,7.98,7.98],[5.85,8.2,8.28],[6.72,8.53,8.44],[6.81,8.52,8.29],[6.28,8.16,8.02],[7.79,9.11,9.13],[7.48,8.63,8.58],[6.16,8.44,8.58],[6.41,8.46,8.52],[6.52,9.5,9.55],[7.42,9.34,8.78],[7.16,9.32,8.82],[7.69,8.77,8.86],[6.96,8.36,8.38],[6.96,8.25,8.3],[7.73,8.33,8.25],[7.68,8.83,8.83],[7.9,8.26,8.32],[7.86,8.42,8.43],[7.81,8.67,8.55],[8.2,9.19,8.79],[8.56,8.65,8.54],[7.87,8.22,8.15],[7.7,9.16,8.54],[8.7,9.38,9.03],[7.86,8.61,8.58],[9.64,9.04,9.08],[8.51,9.36,8.96],[7.92,8.71,8.64],[7.82,8.64,8.69],[10.1,9.13,9.11],[9.5,8.8,8.82],[7.97,9.3,8.89],[8.45,8.77,8.62],[8.87,9,8.88],[9.03,8.93,9],[9.36,8.96,8.74],[10.43,8.88,8.89],[10,9.06,8.89],[9.14,9.02,8.89],[10.96,8.96,8.91],[9.38,8.83,8.88],[10.3,9.28,9.33],[9.88,8.77,8.77],[9.39,8.77,8.74],[9.9,9.13,9.19],[8.59,8.26,8.3],[9.11,8.87,8.99],[9.23,8.84,8.88],[8.3,8.66,8.69],[8.45,8.69,8.62],[9.49,8.73,8.78],[7.93,8.66,8.6],[8.4,9.03,8.87],[8.93,8.92,9.05],[10.2,8.74,8.81],[9.49,9.22,9.04],[9.02,8.47,8.53],[7.95,8.3,8.31],[7.95,8.32,8.43],[7.87,8.21,8.22],[6.83,8.32,8.32],[6.73,8.54,8.41],[7.35,8.91,8.57],[7.89,8.62,8.36],[8.46,8.81,8.8],[8.05,8.49,8.49],[8.35,8.77,8.75],[8.29,8.58,8.55],[7.86,8.75,8.64],[7.29,8.42,8.42],[9.09,8.88,8.91],[9.27,8.78,8.8],[10.92,8.95,9],[10.77,9.05,9],[8.46,8.7,8.82],[8.66,8.86,8.93],[8.8,8.23,8.26],[8.52,9.28,8.62],[7.49,9.07,8.63],[10.05,11.42,10.05],[14.17,9.73,9.56],[15.07,9.97,9.98],[14.67,10.1,10.04],[14.51,10.09,9.84],[14.33,9.92,9.74],[12.74,9.49,9.42],[12.35,10.55,9.76],[13.52,10.02,10],[12.93,10.36,10.04],[11.68,9.87,9.47],[10.11,9.47,9.29],[8.99,9.04,9.03],[7.91,8.57,8.57],[8.05,8.84,8.69],[8.77,8.93,8.92],[11,9.71,9.45],[12.09,9.81,9.45],[10.89,10.41,9.75],[10.46,10.21,9.51],[13.58,10.3,9.98],[15.32,11.82,10.46],[16.55,10.12,10.09],[17.24,10.22,10.21],[15.74,10.17,10.17],[15.42,10.23,10.27],[16.2,11.97,10.98],[16.79,10.76,10.64],[20.16,11.42,11.55],[18.76,11.99,11.3],[19.41,11.67,11.47],[20.61,12.37,12.31],[19.59,11.47,11.57],[16.01,10.87,10.59],[16.09,10.45,10.68],[19.77,12.3,11.78],[22.47,12.22,12.2],[22.14,11.64,11.71],[21.26,11.42,11.47],[20.26,12.11,11.73],[21.71,11.76,11.84],[22.77,11.68,11.57],[23.29,13.36,12.29],[23.84,11.81,11.8],[22.74,12.31,12.16],[23.91,12.78,12.64],[23.64,12.6,12.56],[21.89,11.8,11.89],[22.97,13.22,12.28],[21.33,12.19,12],[23.58,12.52,12.61],[23.8,12.74,12.67],[23.25,12.59,12.33],[21.6,12.59,12.4],[25.34,12.73,12.33],[25.39,12.59,12.18],[23.41,12.85,12.01],[22.56,12.55,11.97],[22.33,12.25,11.84],[25.08,12.68,12.42],[22.7,12.1,12.1],[21.45,11.76,11.66],[23.8,12.29,12.21],[22.14,11.91,11.99],[21.75,12.19,12.21],[22.41,12.48,12.04],[23.24,12.75,12.52],[22.31,11.86,11.83],[22.75,11.98,11.96],[21.06,14.11,13.37],[23.06,12.62,12.21],[22.52,12.75,12.72],[22.47,12.46,12.45],[23.36,12.1,12.12],[22.68,11.96,11.91],[22.04,12.58,11.92],[21.97,11.99,11.95],[21.71,11.87,11.78],[22.44,12.18,12.05],[22.96,12.43,12.02],[24.22,12.6,12.74],[22.63,11.9,11.91],[21.02,11.75,11.73],[23.72,11.98,12.02],[22.97,13.45,12.52],[21.85,11.99,11.87],[23.16,12.9,12.32],[21.89,11.73,11.67],[22.7,12.35,11.98],[22.1,11.71,11.86],[19.2,10.86,10.88],[18.02,10.88,10.81],[18.5,10.88,10.77],[21.94,14.37,13.27],[21.2,12.4,12.03],[20.83,11.28,11.24],[20.28,13.6,13.52],[22.79,12.36,12.1],[21.07,12.07,11.7],[22.78,13.65,12.77],[23.43,13.07,12.35],[21.93,12.84,12.36],[20.93,11.74,11.71],[21.73,12.95,12.65],[22.15,12.24,12.15],[20.77,11.92,11.68],[18.48,10.83,10.88],[23.04,12.22,12.18],[23.8,12.35,12.07],[22.86,13.49,12.56],[22.85,11.81,11.83],[21.9,11.96,11.82],[23.83,11.91,11.85],[23.8,12.55,12.19],[21.8,12.47,12.26],[25.56,12.35,12.33],[21.58,12.09,11.55],[22,12.3,12.2],[21.04,11.99,11.82],[20.87,11.8,11.39],[22.68,13.37,12.54],[21.07,12.41,12.08],[22.16,12.36,12.16],[24.08,12.25,12.32],[24.47,12.11,12.09],[24.34,12.44,12.19],[22.94,13.4,12.63],[21.86,11.33,11.31],[19.63,11.42,11.12],[19.98,13.49,12.26],[24.43,12.34,12.31],[25.66,12.21,12.28],[26.18,12.31,12.26],[24.07,13.23,11.86],[21.97,12.47,12.39],[24.51,12.48,12.52],[23.1,12.67,12.23],[22.01,12.27,12.08],[22.89,13.6,12.53],[21.58,12.58,11.88],[17.94,10.68,10.6],[19.73,11.33,11],[21.9,12.18,12.07],[23.24,12.11,11.93],[19.74,10.77,10.66],[22.36,11.81,11.99],[23.12,12.43,11.98],[23.66,12.35,12.41],[25.64,13.96,13.41],[25.72,13.23,12.9],[26.57,12.95,12.47],[23.73,11.91,12.05],[25.76,12.87,12.28],[21.04,11.45,11.25],[24.09,12.28,12.39],[24.17,12.45,12.37],[23.15,12.4,12.33],[22.55,12.69,12.44],[23.85,13.5,13.23],[24.62,14.29,13.43],[26.27,14.3,13.43],[24.9,13.38,12.74],[27.87,12.49,12.48],[24.84,12.52,11.99],[24.54,12.56,12.44],[21.7,12.11,11.87],[23.5,12.21,12.2],[24.11,12.57,12.04],[24,12.08,12.11],[23.9,12.79,12.68],[25.02,12.44,12.35],[23.86,13.9,13.28],[24.2,13.24,12.58],[23.35,13.91,13.08],[24.12,12.2,12.15],[21.54,11.33,11.3],[19.77,10.89,10.86],[21.6,11.83,11.68],[22.15,12.47,12.14],[23.32,12.29,12.14],[24.41,12.36,12.42],[24.86,12.73,12.42],[25.29,13.2,13.06],[25.44,12.57,12.52],[24.39,14.13,13.72],[26.91,13.21,12.81],[25.47,12.38,12.54],[26.3,12.66,12.36],[25.61,14.75,13.69],[26.77,12.61,12.55],[24.67,12.41,12.28],[25.73,13.08,12.91],[24.35,13.29,12.65],[24.94,13.05,12.91],[23.92,13.91,12.5],[24.93,12.81,12.66],[25.47,12.38,12.2],[25.8,12.45,12.4],[25.23,12.27,12.27],[23.79,12.66,12.32],[22.05,12.63,12.42],[25.26,13.72,14.02],[23.86,11.91,11.88],[25.33,12.43,12.32],[23.11,12.47,11.91],[22.18,16.1,13.8],[22.3,12.5,12.31],[19.89,11.59,11.57],[18.06,10.56,10.55],[18.2,11.04,10.77],[18.56,10.84,10.68],[18.63,10.91,10.63],[19.39,11.34,11.31],[19.6,11.31,11.03],[19.89,11.77,11.42],[20.81,11.36,11.46],[19.37,11.3,11.12],[17.36,10.65,10.47],[21.54,12.37,12.17],[21.18,11.53,11.54],[23.84,12.51,12.21],[23.72,11.86,11.96],[22.36,12.18,11.95],[23.49,12.16,12.11],[24.27,13.66,13.02],[22.7,13.1,12.54],[22.14,12.45,12.24],[19.92,11.21,11.25],[16.88,12.97,12],[16.89,10.55,10.52],[16.06,12.52,11.62],[18.76,11.2,10.7],[23.49,12.19,12.19],[21.06,13.08,12.57],[19.36,12.63,12.1],[20.51,13.39,12.26],[20.48,12.34,12.19],[20.93,12.33,12.22],[19.4,11.86,11.86],[17.15,11.92,12.06]],"timeline":[[0.08,1.06,6.18,6.09,162.81],[0.25,3.5,7.44,7.31,135.31],[0.42,4.65,7.59,7.49,131.92],[0.58,6.21,8.2,8.2,122.08],[0.75,6.72,8.43,8.42,118.72],[0.92,7.14,8.92,8.8,112.49],[1.08,7.92,8.68,8.6,115.39],[1.25,8.51,8.78,8.61,114.17],[1.42,8.71,8.82,8.71,113.51],[1.58,8.83,8.92,8.84,112.27],[1.75,9.27,8.94,8.89,111.93],[1.92,9.12,8.97,8.84,111.61],[2.08,9.7,8.88,8.83,112.68],[2.25,10.15,8.83,8.83,113.25],[2.42,10.14,9.07,9,110.36],[2.58,9.94,9.14,9.09,109.54],[2.75,9.68,8.84,8.76,113.14],[2.92,9.16,8.84,8.86,113.32],[3.08,9.18,8.71,8.73,114.95],[3.25,9.06,8.69,8.73,115.02],[3.42,8.83,8.94,8.9,111.96],[3.58,9.59,8.93,8.99,111.98],[3.75,8.85,8.77,8.79,114.25],[3.92,7.67,8.47,8.42,118.09],[4.08,8.48,8.64,8.68,115.83],[4.25,8.43,8.73,8.7,114.65],[4.42,8.59,8.91,8.83,112.46],[4.58,9.92,8.9,8.89,112.44],[4.75,9.05,8.7,8.72,115.01],[4.92,8.87,8.62,8.63,116.09],[5.08,10.61,9.77,9.31,103.17],[5.25,14.64,9.88,9.72,101.27],[5.42,14.86,10.07,9.81,99.33],[5.58,12.99,9.83,9.52,101.8],[5.75,12.92,10.34,9.94,97.04],[5.92,11.73,9.79,9.52,102.29],[6.08,9.2,9.08,9,110.34],[6.25,9.13,9.38,9.18,106.94],[6.42,11.64,10.09,9.75,99.28],[6.58,11.36,9.97,9.72,100.51],[6.75,14.87,10.83,10.4,92.79],[6.92,16.84,10.41,10.3,96.09],[7.08,15.77,10.47,10.34,95.59],[7.25,17.23,11.23,10.91,89.22],[7.42,19.37,11.68,11.44,85.7],[7.58,20.43,12.01,11.83,83.34],[7.75,17.03,11,10.86,91.04],[7.92,19.44,11.73,11.48,85.59],[8.08,22.33,12.08,11.81,82.93],[8.25,20.83,11.96,11.76,83.78],[8.42,22.65,12.03,11.82,83.23],[8.58,23.34,12.29,12.04,81.58],[8.75,23.08,12.64,12.39,79.26],[8.92,21.9,12.11,11.98,82.68],[9.08,22.45,12.58,12.27,79.59],[9.25,23.62,12.71,12.51,78.78],[9.42,23.1,12.46,12.28,80.35],[9.58,25,12.31,12.13,81.28],[9.75,23.14,12.36,12.05,80.94],[9.92,23.61,12.67,12.43,79.04],[10.08,22.14,12.11,11.95,82.72],[10.25,22.68,12.39,12.17,80.78],[10.42,22.3,12.28,12.13,81.48],[10.58,22.71,12.85,12.54,78.07],[10.75,22.39,12.6,12.28,79.57],[10.92,21.79,12.39,12.14,80.84],[11.08,23.96,12.7,12.53,78.93],[11.25,22.44,12.09,11.86,82.92],[11.42,22.38,12.41,12.18,80.68],[11.58,22.74,12.28,12.1,81.56],[11.75,23.14,12.27,12.23,81.58],[11.92,22.4,12.12,11.97,82.61],[12.08,22.86,12.41,12.12,80.72],[12.25,22.31,12.3,12.05,81.36],[12.42,21.94,11.71,11.7,85.49],[12.58,18.33,11.09,10.88,90.28],[12.75,20.66,12.3,11.84,81.78],[12.92,20.8,11.98,11.71,83.71],[13.08,21.76,12.59,12.33,79.52],[13.25,22.52,12.5,12.18,80.12],[13.42,22.44,12.39,12.13,80.77],[13.58,21.69,12.42,12.3,80.59],[13.75,20.65,11.88,11.59,84.53],[13.92,21.26,12.18,11.84,82.65],[14.08,23.84,12.43,12.1,80.56],[14.25,22.73,12.36,12.1,81.04],[14.42,23.29,12.23,12.03,81.8],[14.58,24.06,12.63,12.47,79.34],[14.75,21.68,12.29,12.1,81.53],[14.92,21.15,11.95,11.69,83.81],[15.08,21.77,12.14,11.86,82.54],[15.25,24,12.62,12.37,79.47],[15.42,23.64,12.36,12.2,81.01],[15.58,21.86,12.24,11.94,82.04],[15.75,20.8,12.18,11.8,82.43],[15.92,25.27,13.22,12.96,76.05],[16.08,23.9,12.2,11.96,82.04],[16.25,23.69,12.4,12.31,80.69],[16.42,22.69,12.44,12.2,80.46],[16.58,21.42,11.9,11.59,84.49],[16.75,18.98,11.17,10.9,89.68],[16.92,22.49,12.17,12.05,82.43],[17.08,21.47,12.08,11.89,83.17],[17.25,23.7,12.58,12.5,79.64],[17.42,25.85,13.34,12.9,75.16],[17.58,24.66,12.29,12.15,81.48],[17.75,22.93,12.51,12.1,80.13],[17.92,23.83,12.71,12.52,78.91],[18.08,22.53,12.89,12.52,77.85],[18.25,24.81,13.63,13.05,73.46],[18.42,26.41,13.86,13.39,72.71],[18.58,25.79,12.73,12.3,78.67],[18.75,22.93,12.4,12.09,80.88],[18.92,23.61,12.41,12.19,80.69],[19.08,23.96,12.48,12.28,80.25],[19.25,24.6,12.92,12.58,77.53],[19.42,23.32,12.54,12.18,79.95],[19.58,21.95,11.87,11.68,84.59],[19.75,22.04,12.34,12.05,81.3],[19.92,23.67,12.86,12.65,77.86],[20.08,24.33,12.66,12.42,79.1],[20.25,24.83,12.83,12.62,78.01],[20.42,26.17,12.96,12.84,77.28],[20.58,25.38,12.88,12.55,77.67],[20.75,25.99,13.45,12.94,74.56],[20.92,24.84,13.04,12.97,76.97],[21.08,24.55,13.06,12.65,76.77],[21.25,25.15,13.34,13.15,75.51],[21.42,25.01,12.72,12.41,78.76],[21.58,23.7,12.34,12.2,81.1],[21.75,24.57,13.04,12.9,76.8],[21.92,23.56,12.71,12.28,78.94],[22.08,22.77,12.86,12.4,78.37],[22.25,20.54,11.52,11.51,86.98],[22.42,17.74,10.89,10.62,91.91],[22.58,18.73,11.39,11.02,88.24],[22.75,19.25,11.37,11,88.23],[22.92,20.37,11.78,11.37,85.2],[23.08,17.98,11.07,10.82,90.69],[23.25,21.68,12.14,11.87,82.51],[23.42,23.45,12.24,12.07,81.77],[23.58,22.37,12.43,12.12,80.62],[23.75,23,12.44,12.27,80.61],[23.92,19.36,11.44,11.27,87.64],[24.08,16.94,11.5,11.16,87.27],[24.25,18.92,12.01,11.62,83.48],[24.42,21.9,12.44,12.33,80.45],[24.58,19.52,12.41,12.09,80.69],[24.75,20.62,12.56,12.26,79.82],[24.92,18.25,12.38,12.2,80.95]]};
+  var curTpotView = "tpot";
+
+  function showTpotTip(evt, htmlText) {
+    var wrap = document.getElementById("tpotSvgWrap");
+    var tip = document.getElementById("tpotTip");
+    if (!wrap || !tip) return;
+    var rect = wrap.getBoundingClientRect();
+    var x = evt.clientX - rect.left + 12;
+    var y = evt.clientY - rect.top - 10;
+    tip.innerHTML = htmlText;
+    tip.style.display = "block";
+    if (x + tip.offsetWidth > rect.width - 8) x = Math.max(8, x - tip.offsetWidth - 24);
+    if (y + tip.offsetHeight > rect.height - 8) y = Math.max(8, rect.height - tip.offsetHeight - 8);
+    if (y < 6) y = 6;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hideTpotTip() {
+    var tip = document.getElementById("tpotTip");
+    if (tip) tip.style.display = "none";
+  }
+
+  function renderTpotChart() {
+    var svg = document.getElementById("tpotSvg");
+    var leg = document.getElementById("tpotLegend");
+    if (!svg || !leg) return;
+    var W = 860, H = 340;
+    var pad = { l: 58, r: curTpotView === "time" ? 60 : 28, t: 24, b: 46 };
+    var pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    var out = [];
+
+    function linePath(pts, mx, my) {
+      return pts.map(function(p, i) { return (i === 0 ? "M" : "L") + mx(p).toFixed(1) + "," + my(p).toFixed(1); }).join(" ");
+    }
+
+    if (curTpotView === "tpot") {
+      var xMin = 0, xMax = 30, yMin = 4, yMax = 16;
+      var sx = function(v) { return pad.l + ((v - xMin) / (xMax - xMin)) * pw; };
+      var sy = function(v) { return pad.t + ph - ((v - yMin) / (yMax - yMin)) * ph; };
+
+      // Grid
+      for (var y = 4; y <= 16; y += 2) {
+        out.push('<line x1="' + pad.l + '" y1="' + sy(y).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(y).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (sy(y) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + y + '</text>');
+      }
+      for (var x = 0; x <= 30; x += 5) {
+        out.push('<line x1="' + sx(x).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx(x).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx(x).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + x + '</text>');
+      }
+
+      // Axes
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">单 DP 活跃解码并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
+      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 TPOT (ms)</text>');
+
+      // P10-P90 band
+      var bins = TPOT_DATA.bins;
+      var bandTop = bins.map(function(b) { return sx(b.bdAvg).toFixed(1) + "," + sy(Math.min(yMax, Math.max(yMin, b.tpotP90))).toFixed(1); });
+      var bandBot = bins.slice().reverse().map(function(b) { return sx(b.bdAvg).toFixed(1) + "," + sy(Math.min(yMax, Math.max(yMin, b.tpotP10))).toFixed(1); });
+      out.push('<polygon points="' + bandTop.concat(bandBot).join(" ") + '" fill="var(--accent)" opacity="0.13"/>');
+
+      // Scatter cloud
+      TPOT_DATA.scatter.forEach(function(pt) {
+        if (pt[1] >= yMin && pt[1] <= yMax && pt[0] <= xMax) {
+          out.push('<circle cx="' + sx(pt[0]).toFixed(1) + '" cy="' + sy(pt[1]).toFixed(1) + '" r="2.1" fill="var(--muted)" opacity="0.28"/>');
+        }
+      });
+
+      // SLO line 12.5 ms
+      out.push('<line x1="' + pad.l + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(12.5).toFixed(1) + '" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="7 5"/>');
+      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">SLO 红线 12.5 ms (TPS = 80 tok/s)</text>');
+
+      // Vertical markers for P90 margin (~19.5) and Avg crossing
+      var xCross = TPOT_DATA.bdCrossAvg;
+      out.push('<line x1="' + sx(19.5).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(19.5).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--amber)" stroke-width="1.2" stroke-dasharray="4 4"/>');
+      out.push('<text x="' + (sx(19.5) - 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" text-anchor="end" font-size="10.2" font-weight="700" fill="var(--amber)">P90 裕量 ≈19.5</text>');
+      out.push('<line x1="' + sx(xCross).toFixed(1) + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + sx(xCross).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="4 4"/>');
+      out.push('<text x="' + (sx(xCross) + 4).toFixed(1) + '" y="' + (H - pad.b - 6) + '" font-size="10.2" font-weight="700" fill="var(--red)">均值交点 ' + xCross.toFixed(1) + '</text>');
+
+      // OLS linear fit line (P50)
+      var y0 = TPOT_DATA.fitP50.intercept;
+      var y1 = y0 + TPOT_DATA.fitP50.slope * 29;
+      out.push('<line x1="' + sx(0).toFixed(1) + '" y1="' + sy(y0).toFixed(1) + '" x2="' + sx(29).toFixed(1) + '" y2="' + sy(Math.min(yMax, y1)).toFixed(1) + '" stroke="var(--cyan)" stroke-width="2" stroke-dasharray="6 4"/>');
+
+      // Empirical Avg and P50 curves
+      out.push('<path d="' + linePath(bins, function(b){return sx(b.bdAvg);}, function(b){return sy(b.tpotAvg);}) + '" fill="none" stroke="var(--purple)" stroke-width="2.2"/>');
+      out.push('<path d="' + linePath(bins, function(b){return sx(b.bdAvg);}, function(b){return sy(b.tpotP50);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.6"/>');
+
+      // Interactive bin points
+      bins.forEach(function(b, idx) {
+        out.push('<circle class="tpot-pt" data-kind="bin" data-idx="' + idx + '" cx="' + sx(b.bdAvg).toFixed(1) + '" cy="' + sy(b.tpotP50).toFixed(1) + '" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+        out.push('<circle class="tpot-pt" data-kind="bin" data-idx="' + idx + '" cx="' + sx(b.bdAvg).toFixed(1) + '" cy="' + sy(b.tpotAvg).toFixed(1) + '" r="3.8" fill="var(--purple)" stroke="var(--surface)" stroke-width="1.2" style="cursor:pointer"/>');
+      });
+
+      leg.innerHTML =
+        '<span><i style="background:var(--accent)"></i>分桶 P50 TPOT</span>' +
+        '<span><i style="background:var(--purple)"></i>分桶均值 TPOT</span>' +
+        '<span><i style="background:var(--cyan);border-top:1px dashed var(--cyan)"></i>OLS 拟合 (' + TPOT_DATA.fitP50.intercept.toFixed(2) + ' + ' + TPOT_DATA.fitP50.slope.toFixed(3) + '·B<sub>D</sub>)</span>' +
+        '<span><i class="band" style="background:var(--accent)"></i>P10–P90 分布带</span>' +
+        '<span><i class="dot" style="background:var(--muted);opacity:0.45"></i>1s 原始采样</span>' +
+        '<span><i style="background:var(--red)"></i>SLO 12.5 ms</span>';
+    } else if (curTpotView === "tps") {
+      var xMin2 = 0, xMax2 = 30, yMin2 = 60, yMax2 = 180;
+      var sx2 = function(v) { return pad.l + ((v - xMin2) / (xMax2 - xMin2)) * pw; };
+      var sy2 = function(v) { return pad.t + ph - ((v - yMin2) / (yMax2 - yMin2)) * ph; };
+
+      for (var ty = 60; ty <= 180; ty += 20) {
+        out.push('<line x1="' + pad.l + '" y1="' + sy2(ty).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy2(ty).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (sy2(ty) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + ty + '</text>');
+      }
+      for (var tx = 0; tx <= 30; tx += 5) {
+        out.push('<line x1="' + sx2(tx).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx2(tx).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx2(tx).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + tx + '</text>');
+      }
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">单 DP 活跃解码并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
+      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">单用户 TPS (tok/s/user)</text>');
+
+      // SLO 80 tok/s
+      out.push('<line x1="' + pad.l + '" y1="' + sy2(80).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy2(80).toFixed(1) + '" stroke="var(--green)" stroke-width="1.8" stroke-dasharray="7 5"/>');
+      out.push('<text x="' + (W - pad.r - 8) + '" y="' + (sy2(80) - 6).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="var(--green)">SLO 下限 80 tok/s/user</text>');
+
+      var bins2 = TPOT_DATA.bins;
+      out.push('<path d="' + linePath(bins2, function(b){return sx2(b.bdAvg);}, function(b){return sy2(b.tpsAvg);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.6"/>');
+      bins2.forEach(function(b, idx) {
+        out.push('<circle class="tpot-pt" data-kind="bin" data-idx="' + idx + '" cx="' + sx2(b.bdAvg).toFixed(1) + '" cy="' + sy2(b.tpsAvg).toFixed(1) + '" r="4.6" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+      });
+
+      leg.innerHTML =
+        '<span><i style="background:var(--accent)"></i>分桶实测单用户 TPS</span>' +
+        '<span><i style="background:var(--green)"></i>SLO 下限 80 tok/s/user</span>';
+    } else {
+      // 0-25 min dual-axis timeline
+      var xMin3 = 0, xMax3 = 25, yLMin = 4, yLMax = 16, yRMin = 0, yRMax = 30;
+      var sx3 = function(v) { return pad.l + ((v - xMin3) / (xMax3 - xMin3)) * pw; };
+      var syL = function(v) { return pad.t + ph - ((v - yLMin) / (yLMax - yLMin)) * ph; };
+      var syR = function(v) { return pad.t + ph - ((v - yRMin) / (yRMax - yRMin)) * ph; };
+
+      for (var ly = 4; ly <= 16; ly += 2) {
+        out.push('<line x1="' + pad.l + '" y1="' + syL(ly).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + syL(ly).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (syL(ly) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--accent)">' + ly + '</text>');
+      }
+      for (var ry = 0; ry <= 30; ry += 5) {
+        out.push('<text x="' + (W - pad.r + 8) + '" y="' + (syR(ry) + 4).toFixed(1) + '" text-anchor="start" font-size="11" fill="var(--purple)">' + ry + '</text>');
+      }
+      for (var mt = 0; mt <= 25; mt += 5) {
+        out.push('<line x1="' + sx3(mt).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx3(mt).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx3(mt).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + mt + 'm</text>');
+      }
+
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--accent)" stroke-width="1.2"/>');
+      out.push('<line x1="' + (W - pad.r) + '" y1="' + pad.t + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--purple)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">压测时间 (分钟，每 10 个 1s 桶均值)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--accent)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">瞬时 TPOT (ms)</text>');
+      out.push('<text x="' + (W - 14) + '" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--purple)" transform="rotate(90 ' + (W - 14) + ' ' + (pad.t + ph / 2) + ')">单 DP 并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
+
+      // SLO 12.5 ms line
+      out.push('<line x1="' + pad.l + '" y1="' + syL(12.5).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + syL(12.5).toFixed(1) + '" stroke="var(--red)" stroke-width="1.6" stroke-dasharray="6 4"/>');
+
+      var tl = TPOT_DATA.timeline;
+      out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syR(d[1]);}) + '" fill="none" stroke="var(--purple)" stroke-width="1.8" opacity="0.85"/>');
+      out.push('<path d="' + linePath(tl, function(d){return sx3(d[0]);}, function(d){return syL(d[2]);}) + '" fill="none" stroke="var(--accent)" stroke-width="2.1"/>');
+
+      // Interactive invisible hit dots every 3rd point
+      tl.forEach(function(d, idx) {
+        if (idx % 3 === 0) {
+          out.push('<circle class="tpot-pt" data-kind="tl" data-idx="' + idx + '" cx="' + sx3(d[0]).toFixed(1) + '" cy="' + syL(d[2]).toFixed(1) + '" r="6" fill="transparent" style="cursor:pointer"/>');
+        }
+      });
+
+      leg.innerHTML =
+        '<span><i style="background:var(--accent)"></i>左轴：瞬时 TPOT (ms)</span>' +
+        '<span><i style="background:var(--purple)"></i>右轴：单 DP 活跃并发 B<sub>D</sub> (req/DP)</span>' +
+        '<span><i style="background:var(--red)"></i>SLO 红线 12.5 ms</span>';
+    }
+
+    svg.innerHTML = out.join("");
+    svg.querySelectorAll(".tpot-pt").forEach(function(el) {
+      el.addEventListener("mousemove", function(evt) {
+        var kind = el.getAttribute("data-kind");
+        var idx = Number(el.getAttribute("data-idx"));
+        if (kind === "bin") {
+          var b = TPOT_DATA.bins[idx];
+          showTpotTip(evt,
+            '<strong>B<sub>D</sub> 区间 [' + b.bMin + ', ' + b.bMax + ')</strong>（n = ' + b.n + ' s）<br>' +
+            '均值并发：' + b.bdAvg + ' req/DP<br>' +
+            'TPOT P50 / Avg：' + b.tpotP50 + ' / ' + b.tpotAvg + ' ms<br>' +
+            'TPOT P10–P90：' + b.tpotP10 + '–' + b.tpotP90 + ' ms<br>' +
+            '单用户 TPS：' + b.tpsAvg + ' tok/s/user'
+          );
+        } else {
+          var d = TPOT_DATA.timeline[idx];
+          showTpotTip(evt,
+            '<strong>t ≈ ' + d[0].toFixed(1) + ' min</strong><br>' +
+            '单 DP 并发：' + d[1] + ' req/DP<br>' +
+            'TPOT Avg / P50：' + d[2] + ' / ' + d[3] + ' ms<br>' +
+            '单用户 TPS：' + d[4] + ' tok/s/user'
+          );
+        }
+      });
+      el.addEventListener("mouseleave", hideTpotTip);
+    });
+  }
+
+  document.querySelectorAll("#tpotTabs .pill-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      curTpotView = btn.dataset.tv;
+      document.querySelectorAll("#tpotTabs .pill-btn").forEach(function(x) {
+        x.classList.toggle("active", x.dataset.tv === curTpotView);
+      });
+      hideTpotTip();
+      renderTpotChart();
+    });
+  });
+  renderTpotChart();
 
   // Interactive Architecture Diagram
   var DIAG_STEPS = {
@@ -1737,7 +1996,9 @@
 
       var pPoolBoost = mode === "none" ? 1.0 : (mode === "peer" ? 1.06 : 1.18);
       var lamPPerCard = 0.543 * ttftScale * Math.pow(126235 / isl, 0.72) * pPoolBoost;
-      var lamDPerCard = 0.407 * tpotScale * (961.1 / osl) * Math.pow(lenScale, 0.22);
+      var bdBySlo = Math.max(2, Math.min(47, (tpotMs - TPOT_DATA.fitP50.intercept) / TPOT_DATA.fitP50.slope));
+      var bdBase = Math.max(2, (11.75 - TPOT_DATA.fitP50.intercept) / TPOT_DATA.fitP50.slope);
+      var lamDPerCard = 0.407 * (bdBySlo / bdBase) * (11.75 / tpotMs) * (961.1 / osl) * Math.pow(lenScale, 0.22);
 
       var ratio = lamDPerCard / lamPPerCard; // G_P / G_D
       var rawGP = cards * (ratio / (1 + ratio));
