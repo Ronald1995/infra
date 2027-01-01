@@ -79,17 +79,6 @@
   .kv-item strong { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
   .kv-item code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--accent); word-break: break-all; }
 
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; transition: border-color .15s; }
-  .card:hover { border-color: var(--accent); }
-  .card.featured { border-color: var(--accent); background: var(--accent-soft); }
-  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .card h3 { margin: 8px 0 6px; font-size: 15px; }
-  .card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
-  .card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--border); }
-  .card-foot a { font-size: 12.5px; font-weight: 600; color: var(--accent); text-decoration: none; }
-  .card-foot a:hover { text-decoration: underline; }
-  .tag-new { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--green-soft); color: var(--green); }
 </style>
 </head>
 <body>
@@ -113,6 +102,7 @@
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="00_overall_architecture.html">打开总体方案 →</a>
+      <a class="btn" href="10_pooling_capacity_modeling.html">池化容量建模</a>
       <a class="btn" href="09_benchmark_and_production_pitfalls.html">实测数据与 KV 冗余分析</a>
     </div>
   </section>
@@ -147,13 +137,6 @@
     </div>
   </section>
 
-  <section class="panel">
-    <div class="panel-title">
-      <h2>总体方案与 9 个子方案</h2>
-      <span class="hint">每个设计页均包含交互式原理图与机制说明，支持在浏览器中离线查看或通过 GitHub Pages 访问</span>
-    </div>
-    <div class="cards" id="cardGrid"></div>
-  </section>
 </div>
 
 <script>
@@ -275,21 +258,35 @@
       proof: "128-Peer 仿真中，冷缓存未命中时的 RPC 次数从 128 降至 0（4.97ms）。实机单分片断网及恢复期间，HTTP 200 响应占比为 100%，traceback 为 0 次。",
       demo: "07_superpod_1024_ha.html",
       doc: "../07_superpod_1024_scalability_and_reliability.md"
+    },
+    {
+      id: "modeling",
+      title: "9. SLO 约束下的 KV Cache 池化容量建模",
+      sub: "单实例标定 · 最优 PD 配比 · Little's Law 并发上限 · 三层池容量分析",
+      badge: "容量建模",
+      badgeClass: "b-cyan",
+      repo: "模型容量与性能建模分析页（离线交互求解器）",
+      contract: "给定 TTFT ≤ 5 s 与单用户 TPS ≥ 80 tok/s（TPOT ≤ 12.5 ms）红线，分 4 步耦合求解最优 PD 配比、最大并发会话数及三层 KV Cache 池容量。",
+      modules: "10_pooling_capacity_modeling.html",
+      proof: "已按 56 卡 3P1D 基线（206.7 理论在途 vs 206.67 实测）与 64 卡 1:1 稳态对照完成验算，并列明待补充离线标定参数清单。",
+      demo: "10_pooling_capacity_modeling.html",
+      doc: ""
+    },
+    {
+      id: "bench",
+      title: "10. 多规模实机验证与 KV 冗余分析看板",
+      sub: "56 卡 3P1D KV 冗余 · 32 卡按需前沿性能与去重 · 64 卡真权重 · 闭环多轮与容错",
+      badge: "实测验证",
+      badgeClass: "b-green",
+      repo: "多规模实机验证数据看板",
+      contract: "集中呈现 6 组同口径实测对照与分域 KV Cache 大小统计，支持按场景、子视图与统计窗口自由切换。",
+      modules: "09_benchmark_and_production_pitfalls.html",
+      proof: "涵盖 32 卡 200 GiB / 256 GiB 按需前沿总吞吐与去重对比、56 卡 3P1D 冗余分析、64 卡真权重全栈对照及 1024 卡控制面仿真。",
+      demo: "09_benchmark_and_production_pitfalls.html",
+      doc: ""
     }
   ];
 
-  var CARDS = [
-    { num: "00", badge: "总体方案", cls: "b-blue", featured: true, isNew: true, title: "总体架构与 5 种端到端请求路径", desc: "切换 5 种典型请求路径，查看 Router、引擎内核、Prefill/Decode HBM 池化、Decode 本地 Host DRAM 共享读取与 Mooncake 共享 L2 的协作方式及接口边界。", demo: "00_overall_architecture.html", doc: "../README.md" },
-    { num: "01", badge: "路由与提示", cls: "b-blue", title: "Prefix-Home、负载均衡、Soft Cell 与 Hint 单播探测", desc: "切换 5 种路由场景，查看无需 RPC 的本地前缀键计算、负载均衡策略、拥塞卸载触发 HBM 对端命中时的单播探测，以及 1024 卡跨 Cell 溢出策略。", demo: "01_router_hint.html", doc: "../01_router_prefix_home_and_peer_l1_hint.md" },
-    { num: "02", badge: "Exclusive 与水位控制", cls: "b-green", title: "Exclusive 池化与 0.78/0.84/0.88 三级水位控制", desc: "调节 L2 内存水位并模拟队列淘汰，查看最后副本按需写回（Lazy Last-Copy）、三段式空闲队列及仅针对内部前缀根块的 L2 冗余副本回收机制。", demo: "02_exclusive_gc.html", doc: "../02_exclusive_hbm_l2_and_three_tier_gc.md" },
-    { num: "03", badge: "会话驻留", cls: "b-purple", title: "冷数据扫描下的 6 级会话驻留策略与纯 LRU 对比", desc: "模拟一次性冷数据扫描，对比纯 LRU 与 6 级会话驻留策略下的缓存块存活率，查看 Cold-Backed 优先级反转修复与尾部优先淘汰（Tail-First）的作用。", demo: "03_session_retention.html", doc: "../03_session_aware_kv_retention.md" },
-    { num: "04", badge: "Decode KV 借出", cls: "b-amber", title: "Decode 闲置 KV 复用与异构布局融合重排", desc: "分 5 步演示 WAKEUP 按需 Pin、Decode 无额外计算的 HBM KV 借出与 Prefill 双缓冲异构解包，并说明 64 卡实机测试中的 SWA 块对齐修复与片上缓存 Tile 调优。", demo: "04_decode_lending.html", doc: "../04_decode_hbm_lending_and_hetero_repack.md" },
-    { num: "05", badge: "Decode 卸载", cls: "b-amber", title: "驱逐前四重准入过滤与进程生命周期解耦", desc: "测试 6 类候选块经过四重准入过滤后的卸载结果，演练引用计数 GC 如何避免误删多会话共享前缀，以及 Decode 离线后如何通过 dl2: 直接查询并恢复 KV 数据。", demo: "05_decode_offload.html", doc: "../05_decode_eviction_offload_and_dl2_gc.md" },
-    { num: "06", badge: "DRAM 分层", cls: "b-purple", title: "Decode 本地 Host DRAM 共享读取与稀疏分层适配", desc: "分 5 步展示双存储域门控下的共享读取流程。Prefill 通过 RDMA 直接读取 Decode 本地 135 GiB Host DRAM 中的 KV 数据，无需经过 Decode NPU。", demo: "06_dram_tier_borrowing.html", doc: "../06_hisparse_decoupled_tier_adapter.md" },
-    { num: "07", badge: "1024 卡高可用", cls: "b-red", title: "分片目录故障隔离、O(1) 剪枝与块级自动恢复", desc: "模拟目录分片断网、128-Peer 冷缓存查询、读取进程强制终止与 DMA 异常，查看故障影响范围、隔离机制及自动恢复流程。", demo: "07_superpod_1024_ha.html", doc: "../07_superpod_1024_scalability_and_reliability.md" },
-    { num: "08", badge: "淘汰与 Pin 模式", cls: "b-cyan", isNew: true, title: "前缀安全淘汰与两种 Pin 驻留模式", desc: "对比误淘汰父前缀块导致的前缀断链（Prefix Hole-Punching）与叶节点优先淘汰，查看常驻 Pin（Demote 保留哈希）和无常驻 Pin 的驱逐前沿按需 Pin 模式。", demo: "08_prefix_safe_eviction_and_pin_modes.html", doc: "" },
-    { num: "09", badge: "实测与 KV 冗余分析", cls: "b-green", isNew: true, title: "多规模实测数据与 KV 冗余分析看板", desc: "汇总 32 卡、56 卡、64 卡实测数据以及闭环多轮对话与 1024 卡仿真结果，分析 56 卡 3P1D 部署下的 KV 冗余，展示 32 卡按需前沿模式的性能表现与三维去重对比。", demo: "09_benchmark_and_production_pitfalls.html", doc: "" }
-  ];
 
   var isWeb = (location.protocol === "http:" || location.protocol === "https:");
   function resolveDocHref(mdPath) {
@@ -305,7 +302,6 @@
 
   var layerList = document.getElementById("layerList");
   var inspector = document.getElementById("inspector");
-  var cardGrid = document.getElementById("cardGrid");
   var activeId = LAYERS[0].id;
 
   function renderLayers() {
@@ -345,25 +341,6 @@
       '</div>';
   }
 
-  CARDS.forEach(function(c) {
-    var el = document.createElement("article");
-    el.className = "card" + (c.featured ? " featured" : "");
-    var docHref = resolveDocHref(c.doc);
-    var rightLink = docHref
-      ? '<a href="' + docHref + '" style="color:var(--muted)">设计文档</a>'
-      : '<span style="font-size:12px;color:var(--muted)">页内含完整原理说明</span>';
-    el.innerHTML =
-      '<div>' +
-        '<div class="card-top"><span class="badge ' + c.cls + '">' + c.num + ' · ' + c.badge + '</span>' + (c.isNew ? '<span class="tag-new">新增</span>' : '') + '</div>' +
-        '<h3>' + c.title + '</h3>' +
-        '<p>' + c.desc + '</p>' +
-      '</div>' +
-      '<div class="card-foot">' +
-        '<a href="' + c.demo + '">打开交互式设计页 →</a>' +
-        rightLink +
-      '</div>';
-    cardGrid.appendChild(el);
-  });
 
   renderLayers();
   renderInspector(LAYERS[0]);

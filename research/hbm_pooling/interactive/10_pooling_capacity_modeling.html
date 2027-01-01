@@ -1,0 +1,1532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>10 · SLO 约束下的 KV Cache 池化容量建模</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --surface-3: #e2e8f0; --border: #cbd5e1;
+    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
+    --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
+    --red: #dc2626; --red-soft: #fef2f2; --purple: #7c3aed; --purple-soft: #f5f3ff;
+    --cyan: #0891b2; --cyan-soft: #ecfeff; --shadow: 0 2px 10px rgba(15,23,42,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+      --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+      --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+      --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
+    }
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
+    --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
+    --red: #f87171; --red-soft: #450a0a; --purple: #c084fc; --purple-soft: #2e1065;
+    --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 18px 56px; }
+  .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s, color .15s; }
+  .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow); }
+  .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .panel-head h2 { margin: 0; font-size: 16.5px; }
+
+  .goal-banner { background: var(--accent-soft); border: 1.5px solid var(--accent); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; }
+  .goal-banner h2 { margin: 0 0 6px; font-size: 15.5px; color: var(--accent); }
+  .goal-banner p { margin: 0 0 8px; font-size: 13.5px; color: var(--text); }
+  .goal-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .goal-pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .preset-btn { appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .15s; }
+  .preset-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .preset-btn.active { border-color: var(--accent); background: var(--accent); color: #ffffff; }
+
+  .sub-toggle { display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12.5px; color: var(--muted); }
+  .sub-toggle.show { display: flex; }
+  .pill-btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .pill-btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+  .sim-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 14px; margin-bottom: 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  @media (max-width: 920px) { .sim-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .sim-grid { grid-template-columns: 1fr; } }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .ctrl label span.v { color: var(--text); font-variant-numeric: tabular-nums; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .ctrl select { width: 100%; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin-bottom: 14px; }
+  @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .kpi-card { background: var(--surface-2); border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 10px; padding: 12px 14px; }
+  .kpi-card.t-green { border-top-color: var(--green); }
+  .kpi-card.t-blue { border-top-color: var(--accent); }
+  .kpi-card.t-purple { border-top-color: var(--purple); }
+  .kpi-card.t-amber { border-top-color: var(--amber); }
+  .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 18px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .kpi-card.t-green .kpi-val { color: var(--green); }
+  .kpi-card.t-blue .kpi-val { color: var(--accent); }
+  .kpi-card.t-purple .kpi-val { color: var(--purple); }
+  .kpi-card.t-amber .kpi-val { color: var(--amber); }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  .bar-panel { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+  .bar-panel h3 { margin: 0 0 10px; font-size: 13.5px; }
+  .cap-row { margin-bottom: 10px; }
+  .cap-row:last-child { margin-bottom: 0; }
+  .cap-meta { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; gap: 8px; flex-wrap: wrap; }
+  .cap-meta .name { font-weight: 600; }
+  .cap-meta .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cap-track { height: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; display: flex; }
+  .seg { height: 100%; transition: width .2s ease; }
+  .seg-p { background: var(--accent); }
+  .seg-d-act { background: var(--purple); }
+  .seg-d-idle { background: var(--cyan); }
+  .seg-l2-excl { background: var(--green); }
+  .seg-l2-dup { background: var(--amber); }
+  .seg-ws { background: var(--red); opacity: 0.78; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+  .sim-note { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.55; background: var(--surface); border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 0 7px 7px 0; }
+
+  .ch-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .ch-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+  .ch-card h2 { margin: 0 0 10px; font-size: 16.5px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .demand-box { background: var(--cyan-soft); border-left: 3.5px solid var(--cyan); border-radius: 0 8px 8px 0; padding: 9px 14px; font-size: 13px; color: var(--text); margin-bottom: 12px; }
+  .ch-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--text); }
+  .formula-block { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; margin-bottom: 10px; }
+  .formula-block h3 { margin: 0 0 5px; font-size: 13.5px; color: var(--accent); }
+  .formula-code { font-family: ui-monospace, SFMono-Regular, Consolas, "Microsoft YaHei", monospace; font-size: 12.5px; line-height: 1.65; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px; white-space: pre-wrap; overflow-x: auto; margin-bottom: 6px; color: var(--text); }
+  .formula-desc { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+
+  .tbl-title { margin: 12px 0 6px; font-size: 13.5px; font-weight: 700; }
+  .tbl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--surface); }
+  th, td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: middle; line-height: 1.45; }
+  th:last-child, td:last-child { border-right: none; }
+  tr:last-child td { border-bottom: none; }
+  thead th { background: var(--surface-2); font-weight: 700; white-space: normal; line-height: 1.35; }
+  tbody tr:hover td { background: var(--accent-soft); }
+  .ch-note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 9px 13px; font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+  .badge-todo { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--amber-soft); color: var(--amber); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="nav-links">
+      <a class="btn" href="index.html">← 返回总索引</a>
+      <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
+      <a class="btn" href="09_benchmark_and_production_pitfalls.html">09 实测数据看板</a>
+    </div>
+    <button class="btn" id="themeBtn" type="button">明暗主题</button>
+  </nav>
+
+  <h1>10 · SLO 约束下的 KV Cache 池化容量建模</h1>
+  <p class="sub">围绕 TTFT ≤ 5 s 与单用户 TPS ≥ 80 tok/s（TPOT ≤ 12.5 ms）红线，采用 4 步工程建模法求解最优 PD 配比、最大并发会话数及三层 KV Cache 池容量。</p>
+
+  <section class="goal-banner" id="goalBanner"></section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>交互式容量与 PD 配比求解器</h2>
+      <span style="font-size:12px;color:var(--muted)">基于 56 卡 3P1D 与 64 卡稳态实测工作点校准，缺失离线斜率项按参考假设估算</span>
+    </div>
+    <div class="preset-bar" id="presetBar"></div>
+    <div class="sub-toggle" id="caseToggle">
+      <span>64 卡 SLO 统计口径：</span>
+      <button type="button" class="pill-btn active" data-case="A">情况 A（严卡 P90/P99 ≤ 12.5 ms）</button>
+      <button type="button" class="pill-btn" data-case="B">情况 B（按 Avg/P50 ≤ 12.5 ms）</button>
+    </div>
+
+    <div class="sim-grid">
+      <div class="ctrl">
+        <label>目标 TTFT SLO <span class="v" id="lblTtft">5.0 s</span></label>
+        <input type="range" id="inTtft" min="2" max="10" step="0.5" value="5">
+      </div>
+      <div class="ctrl">
+        <label>单用户 TPS SLO <span class="v" id="lblTps">80 tok/s (12.5 ms)</span></label>
+        <input type="range" id="inTps" min="40" max="120" step="5" value="80">
+      </div>
+      <div class="ctrl">
+        <label>总卡数 G <span class="v" id="lblCards">56 卡</span></label>
+        <input type="range" id="inCards" min="16" max="256" step="8" value="56">
+      </div>
+      <div class="ctrl">
+        <label>池化与去重模式</label>
+        <select id="inMode">
+          <option value="none">无池化（Inclusive L2）</option>
+          <option value="peer">仅 P↔P Peer-L1</option>
+          <option value="full">全集群 HBM 池化 + Exclusive</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label>平均输入长度 ISL <span class="v" id="lblIsl">126.2K tok</span></label>
+        <input type="range" id="inIsl" min="32" max="256" step="4" value="126">
+      </div>
+      <div class="ctrl">
+        <label>平均输出长度 OSL <span class="v" id="lblOsl">961 tok</span></label>
+        <input type="range" id="inOsl" min="256" max="4096" step="64" value="961">
+      </div>
+      <div class="ctrl">
+        <label>轮间思考时间 T_think <span class="v" id="lblThink">16.4 s</span></label>
+        <input type="range" id="inThink" min="2" max="40" step="0.5" value="16.4">
+      </div>
+      <div class="ctrl">
+        <label>HBM 命中率 / L2 配额</label>
+        <div style="font-size:12.5px;font-weight:700;padding:5px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--border);font-variant-numeric:tabular-nums" id="lblPoolInfo">—</div>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="simKpis"></div>
+
+    <div class="bar-panel">
+      <h3>三层 KV Cache 容量与活跃工作集对照（GiB）</h3>
+      <div id="capBars"></div>
+      <div class="legend">
+        <span><i class="seg-ws"></i>活跃工作集 W(C)</span>
+        <span><i class="seg-p"></i>Prefill HBM</span>
+        <span><i class="seg-d-act"></i>Decode 活跃 KV</span>
+        <span><i class="seg-d-idle"></i>Decode 闲置/历史 KV</span>
+        <span><i class="seg-l2-excl"></i>L2 DRAM 独占冷缓存</span>
+        <span><i class="seg-l2-dup"></i>L2 DRAM 与 HBM 镜像冗余</span>
+      </div>
+      <div class="sim-note" id="simNote"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="baselinePanel"></section>
+
+  <div class="ch-nav" id="chNav"></div>
+  <div id="chaptersWrap"></div>
+  <section class="ch-card" id="missingPanel"></section>
+</div>
+
+<script>
+(function() {
+  var MODEL_DOC = {
+  "goal": {
+    "title": "建模目标与输入边界",
+    "summary": "在给定已完成算子优化的典型长上下文混合注意力 MoE 模型与严格 SLO（TTFT ≤ 5 s、单用户 TPS ≥ 80 tok/s，即 TPOT ≤ 12.5 ms）条件下，面向多轮长上下文基准数据集开展 KV Cache 池容量与最优 PD 配比建模。",
+    "highlights": [
+      "以模型 KV 存储结构、分层缓存容量及多轮请求长度分布为输入，确定 KV Cache 池的容量边界。",
+      "通过单实例离线标定，分别建立 Decode 侧并发与 TPOT 曲线、Prefill 侧请求负载与 TTFT 曲线。",
+      "在统一 SLO 约束下求解 PD 实例配比与卡数配比，使用 56 卡 3P1D 实测工作点验算，并区分均值与尾延迟口径。"
+    ],
+    "baselineTable": {
+      "title": "典型模型与 56 卡 3P1D 基线输入参数总表",
+      "headers": [
+        "参数",
+        "符号",
+        "56 卡 3P1D 基线值",
+        "数据来源与状态"
+      ],
+      "rows": [
+        [
+          "模型类型",
+          "—",
+          "典型长上下文混合注意力 MoE 模型",
+          "模型输入条件，已完成算子优化"
+        ],
+        [
+          "集群总卡数",
+          "G",
+          "56 卡",
+          "部署配置"
+        ],
+        [
+          "Prefill 部署拓扑",
+          "N_P、g_P、G_P",
+          "3× Prefill（TP4×PP2，8 卡/实例，24 卡）",
+          "部署配置"
+        ],
+        [
+          "Decode 部署拓扑",
+          "N_D、g_D、G_D",
+          "1× Decode（TP4×PP1×DP8，4 卡/DP，32 卡）",
+          "部署配置，按 8 个 DP 单元建模"
+        ],
+        [
+          "单 P 实例 KV HBM 上限",
+          "M_{P,KV}",
+          "243.36 GiB（49,259 块）",
+          "KV Cache 分配容量"
+        ],
+        [
+          "P 侧 KV HBM 合计",
+          "M_{P,KV,total}",
+          "730.07 GiB（3P 合计）",
+          "KV Cache 汇总容量"
+        ],
+        [
+          "单 D DP 单元 KV HBM 上限",
+          "M_{D,KV}",
+          "230.39 GiB/DP（46,745 块/DP）",
+          "KV Cache 分配容量"
+        ],
+        [
+          "D 侧 KV HBM 合计",
+          "M_{D,KV,total}",
+          "1,843.11 GiB（8DP 合计）",
+          "KV Cache 汇总容量"
+        ],
+        [
+          "P 侧单 token KV 占用",
+          "s_{KV,P}",
+          "≈ 40.47 KiB/tok（块步长 5,304,651 B / 128 tok）",
+          "由 KV 块步长折算"
+        ],
+        [
+          "D 侧单 token KV 占用",
+          "s_{KV,D}",
+          "≈ 40.38 KiB/tok（块步长 5,292,087 B / 128 tok）",
+          "由 KV 块步长折算"
+        ],
+        [
+          "共享 L2 DRAM 容量上限",
+          "M_DRAM",
+          "7,760.00 GiB（7.58 TiB）",
+          "共享缓存容量配置"
+        ],
+        [
+          "共享 L2 DRAM 稳态占用",
+          "M_{DRAM,used}",
+          "6,900.80 GiB（88.93%）",
+          "稳态实测"
+        ],
+        [
+          "共享 SSD 容量上限",
+          "M_SSD",
+          "24.22 TiB",
+          "共享缓存容量配置"
+        ],
+        [
+          "平均输入长度",
+          "ISL̄",
+          "126,235 tok",
+          "基准数据集负载统计"
+        ],
+        [
+          "平均输出长度",
+          "OSL̄",
+          "961.1 tok",
+          "基准数据集负载统计"
+        ],
+        [
+          "Decode 平均上下文长度",
+          "L̄",
+          "126,716 tok",
+          "基准数据集负载统计"
+        ],
+        [
+          "单请求 KV 占用",
+          "L̄ · s_KV",
+          "≈ 4.89 GiB",
+          "平均上下文长度下的容量估算"
+        ],
+        [
+          "首 token 延迟约束",
+          "TTFT",
+          "≤ 5 s",
+          "业务 SLO"
+        ],
+        [
+          "单用户生成速率约束",
+          "TPS",
+          "≥ 80 tok/s",
+          "业务 SLO"
+        ],
+        [
+          "单 token 生成时间约束",
+          "TPOT",
+          "≤ 12.5 ms",
+          "由单用户 TPS 约束换算"
+        ],
+        [
+          "实测请求并发",
+          "N_concurrent",
+          "420 并发",
+          "基线实测工作点"
+        ],
+        [
+          "请求吞吐",
+          "λ_cluster",
+          "13.03 req/s",
+          "420 并发实测"
+        ],
+        [
+          "输出吞吐",
+          "Θ_out",
+          "12,524.16 tok/s",
+          "420 并发实测"
+        ],
+        [
+          "输入吞吐",
+          "Θ_in",
+          "1,644,906.70 tok/s",
+          "420 并发实测"
+        ],
+        [
+          "总吞吐",
+          "Θ_total",
+          "1,657,430.86 tok/s",
+          "420 并发实测"
+        ],
+        [
+          "首 token 延迟",
+          "TTFT",
+          "Avg 4,590.97 ms（P50 2,405.81 / P99 52,804.25 ms）",
+          "420 并发实测"
+        ],
+        [
+          "相邻输出 token 时间间隔",
+          "ITL",
+          "Avg 11.75 ms（P50 11.76 / P90 14.15 / P99 19.98 ms）",
+          "420 并发实测"
+        ],
+        [
+          "单用户生成速率",
+          "TPS_user",
+          "Avg 90.22（P50 85.03）tok/s/user",
+          "420 并发实测"
+        ],
+        [
+          "总缓存命中率",
+          "h_total",
+          "96.22%（无采集基线）/ 95.83%（负载均衡）/ 96.04%（会话亲和）",
+          "不同采集与路由条件下的实测值"
+        ],
+        [
+          "P 本地 HBM 命中率",
+          "h_local",
+          "5.93%（负载均衡）/ 18.39%（会话亲和）",
+          "不同路由策略下的实测值"
+        ]
+      ]
+    }
+  },
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "第一章：单实例离线标定（Decode 与 Prefill 两条基础曲线）",
+      "demand": "本章建模诉求：在固定模型、并行拓扑及请求长度分布的条件下，分别确定单个 Decode DP 单元与单个 Prefill 实例在 SLO 边界内可持续支撑的请求吞吐 λ_D 和 λ_P，为 KV Cache 容量规划及 PD 配比求解提供基础参数。",
+      "intro": "Decode 侧以单个 4 卡 DP 单元为标定对象，分析运行并发、上下文长度、KV HBM 容量与 TPOT 的关系。Prefill 侧以单个 8 卡实例为标定对象，分析缓存命中结构、计算耗时、KV 加载与传输耗时以及排队等待对 TTFT 的影响。现有 420 并发实测数据用于单点验算，完整曲线及其参数仍需离线标定。",
+      "blocks": [
+        {
+          "subtitle": "Decode 基础曲线：运行并发与单 token 生成时间",
+          "formula": "T_TPOT(B_D, L̄) = T_step(B_D, L̄) / α ≈ T_0(L̄) + k_D(L̄) · B_D",
+          "desc": "B_D 为单个 DP 单元的运行并发，T_step 为单步执行时间，α 为每步有效输出 token 数的折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发增加带来的边际时间开销。固定上下文长度并扫描运行并发，在目标工作区间内拟合曲线。"
+        },
+        {
+          "subtitle": "Decode 并发上限：TPOT 与 KV HBM 双重约束",
+          "formula": "B_{D,SLO} = max{B_D | T_TPOT(B_D, L̄) ≤ 12.5 ms}；B_D^max = min(B_{D,SLO}, ⌊M_{D,KV} / (L̄ · s_KV)⌋)",
+          "desc": "B_{D,SLO} 为满足 TPOT 约束的最大运行并发。容量项使用 D 侧单 token KV 占用，按平均上下文长度估算单个 DP 单元可容纳的请求数。实际可用并发取时延上限与容量上限中的较小值。"
+        },
+        {
+          "subtitle": "Decode 输出吞吐与请求吞吐",
+          "formula": "Θ_D = B_D^max / T_TPOT(B_D^max)；λ_D = Θ_D / OSL̄",
+          "desc": "Θ_D 表示单个 DP 单元在目标并发下的输出吞吐，计算时将 TPOT 统一换算为秒。以平均输出长度 OSL̄ 将输出吞吐折算为请求吞吐 λ_D，作为 PD 配比求解的 Decode 侧输入。"
+        },
+        {
+          "subtitle": "Prefill 基础曲线：缓存命中结构与单请求服务时间",
+          "formula": "m = 1 - h_total；h_ext = h_total - h_local；S_P = (ISL̄ · m) / C_P + (ISL̄ · h_ext · s_KV) / BW_load + (ISL̄ · s_KV) / BW_{P→D} + t_sched",
+          "desc": "在命中率采用相同统计口径且本地命中包含于总命中的条件下，m 为未命中比例，h_ext 为外部缓存命中比例。C_P 为有效 Prefill 计算吞吐，BW_load 为外部 KV 有效加载带宽，BW_{P→D} 为 P 至 D 的有效传输带宽，t_sched 为调度开销。各项按计算、外部加载、传输及调度的耗时相加建立初始模型，离线标定时需核实执行重叠程度。"
+        },
+        {
+          "subtitle": "Prefill 排队模型：请求负载与首 token 延迟",
+          "formula": "G/G/1：TTFT̄ = W_q + S_P ≈ S_P · (1 + ρ_P / (1 - ρ_P) · (C_a² + C_s²) / 2) ≤ 5 s",
+          "desc": "将单个 Prefill 实例近似为等效单服务台。W_q 为平均排队等待时间，ρ_P 为实例利用率，C_a² 和 C_s² 分别为请求到达间隔与服务时间的平方变异系数。通过扫描请求到达率，标定平均 TTFT 随利用率变化的曲线。该近似用于均值建模，尾延迟需要单独测量。"
+        },
+        {
+          "subtitle": "Prefill 安全利用率与请求吞吐",
+          "formula": "ρ_P^max ≈ 0.55–0.70；λ_P = ρ_P^max / S_P",
+          "desc": "将安全利用率区间作为初始建模输入，结合到达过程、服务时间波动与 TTFT 实测曲线确定工作点。λ_P 为单个 P 实例在对应安全利用率下可持续支撑的请求吞吐，S_P 以秒计。"
+        },
+        {
+          "subtitle": "KV Cache 池容量与命中结构",
+          "formula": "M_{KV,req} ≈ L̄ · s_KV；B_{D,KV} = ⌊M_{D,KV} / M_{KV,req}⌋；ρ_DRAM = M_{DRAM,used} / M_DRAM",
+          "desc": "D 侧 HBM 主要约束运行请求的 KV 驻留容量。P 侧 HBM、共享 DRAM 与 SSD 的容量共同影响多轮请求的缓存复用及外部加载开销。分层容量规划需结合各层实际驻留量、缓存重复存储、会话复用距离及淘汰行为，分别评估容量变化对命中率和服务时间的影响。"
+        },
+        {
+          "subtitle": "56 卡基线单点验算",
+          "formula": "λ_D ≈ 1.63 req/s；Θ_D ≈ 1,565.5 tok/s；⌊230.39 / 4.89⌋ ≈ 47 并发/DP；d_running ≈ 18.35 req/DP；λ_P ≈ 4.34 req/s；TTFT Avg ≈ 4.59 s",
+          "desc": "按 8 个 D 侧 DP 单元和 3 个 P 实例分摊集群实测吞吐。单 DP 的 KV 容量上限约为 47 并发，受 TPOT 约束的稳态运行并发均值约为 18.35 req/DP。稳态运行并发均值与容量上限采用不同口径，前者仍需结合并发扫描确定其与 SLO 边界的关系。"
+        }
+      ],
+      "table": {
+        "title": "单实例标定参数与基线工作点验算",
+        "headers": [
+          "标定对象",
+          "参数",
+          "符号",
+          "基线值或标定状态",
+          "用途与口径"
+        ],
+        "rows": [
+          [
+            "Decode",
+            "单 DP 卡数",
+            "g_D",
+            "4 卡/DP",
+            "单实例标定资源单位"
+          ],
+          [
+            "Decode",
+            "单 DP 请求吞吐",
+            "λ_D",
+            "1.63 req/s",
+            "集群实测吞吐按 DP 单元分摊"
+          ],
+          [
+            "Decode",
+            "单 DP 输出吞吐",
+            "Θ_D",
+            "1,565.5 tok/s",
+            "集群实测输出吞吐按 DP 单元分摊"
+          ],
+          [
+            "Decode",
+            "单 DP KV 容量上限",
+            "B_{D,KV}",
+            "⌊230.39 / 4.89⌋ ≈ 47 并发/DP",
+            "平均上下文长度下的容量估算"
+          ],
+          [
+            "Decode",
+            "稳态运行并发均值",
+            "d_running",
+            "≈ 18.35 req/DP",
+            "受 TPOT 约束的实测工作点"
+          ],
+          [
+            "Decode",
+            "时间截距",
+            "T_0(L̄)",
+            "待补充（离线标定项）",
+            "固定上下文长度扫描并发后拟合"
+          ],
+          [
+            "Decode",
+            "并发时间斜率",
+            "k_D(L̄)",
+            "待补充（离线标定项）",
+            "拟合并发增加产生的边际时间开销"
+          ],
+          [
+            "Decode",
+            "每步有效输出折算系数",
+            "α",
+            "待补充（离线标定项）",
+            "结合执行步数与有效输出统计标定"
+          ],
+          [
+            "Prefill",
+            "单 P 实例卡数",
+            "g_P",
+            "8 卡/实例",
+            "单实例标定资源单位"
+          ],
+          [
+            "Prefill",
+            "单 P 请求吞吐",
+            "λ_P",
+            "4.34 req/s",
+            "集群实测吞吐按 P 实例分摊"
+          ],
+          [
+            "Prefill",
+            "平均首 token 延迟",
+            "TTFT̄",
+            "4.59 s",
+            "基线端到端均值验算"
+          ],
+          [
+            "Prefill",
+            "安全利用率",
+            "ρ_P^max",
+            "≈ 0.55–0.70",
+            "初始建模区间，需结合排队曲线校准"
+          ],
+          [
+            "Prefill",
+            "有效计算吞吐",
+            "C_P",
+            "待补充（离线标定项）",
+            "标定未命中 token 的计算耗时"
+          ],
+          [
+            "Prefill",
+            "外部 KV 有效加载带宽",
+            "BW_load",
+            "待补充（离线标定项）",
+            "标定外部缓存加载耗时"
+          ],
+          [
+            "Prefill",
+            "P 至 D 有效传输带宽",
+            "BW_{P→D}",
+            "待补充（离线标定项）",
+            "标定跨实例 KV 传输耗时"
+          ],
+          [
+            "Prefill",
+            "调度开销",
+            "t_sched",
+            "待补充（离线标定项）",
+            "标定请求调度相关耗时"
+          ],
+          [
+            "Prefill",
+            "到达间隔与服务时间平方变异系数",
+            "(C_a², C_s²)",
+            "待补充（离线标定项）",
+            "估算排队等待时间及安全利用率"
+          ]
+        ]
+      },
+      "note": "现有实测数据能够提供单实例吞吐及 KV 容量的工作点验算。单点数据不足以确定完整曲线、SLO 边界及各层缓存的最优容量。后续需在固定模型与负载条件下分别扫描 Decode 运行并发、Prefill 请求到达率及分层缓存容量，并保持命中率统计口径一致。"
+    },
+    {
+      "id": "ch2",
+      "title": "第二章：SLO 边界下的最优 PD 配比求解",
+      "demand": "本章建模诉求：利用单实例离线标定得到的 λ_P 和 λ_D，在固定总卡数、实例并行粒度、KV Cache 容量及业务 SLO 约束下，求解集群可持续请求吞吐最大的 PD 实例配比与卡数配比。",
+      "intro": "将一次请求经过 Prefill 和 Decode 的过程视为两个串联服务阶段。P 侧按独立实例计量，D 侧按 DP 单元计量。先根据两侧可持续请求吞吐求解连续配比，再结合卡数预算和部署拓扑筛选可行的整数配置，最后使用端到端时延与吞吐实测结果验证。",
+      "blocks": [
+        {
+          "subtitle": "请求流量平衡与实例配比",
+          "formula": "N_P · λ_P = N_D · λ_D ⇒ N_P / N_D = λ_D / λ_P",
+          "desc": "N_P 为 Prefill 实例数，N_D 为 Decode DP 单元数。当两侧分别运行在满足 SLO 的可持续吞吐边界时，按请求处理能力平衡求解实例配比。基线中的 1 个 Decode 实例包含 8 个 DP 单元。"
+        },
+        {
+          "subtitle": "由单实例吞吐换算卡数配比",
+          "formula": "G_P = N_P · g_P；G_D = N_D · g_D；G_P / G_D = (λ_D / g_D) / (λ_P / g_P)",
+          "desc": "g_P 和 g_D 分别表示单个 Prefill 实例及单个 Decode DP 单元占用的卡数。将两侧请求吞吐归一到单卡后，按单位卡处理能力的反比配置资源。该公式适用于给定拓扑及负载条件下的连续配比估算。"
+        },
+        {
+          "subtitle": "固定卡数预算下的集群吞吐上限",
+          "formula": "λ_cluster = min(N_P · λ_P, N_D · λ_D)；N_P · g_P + N_D · g_D ≤ G",
+          "desc": "集群稳态请求吞吐由两侧处理能力中的较小值决定。给定总卡数 G，枚举满足资源预算及并行拓扑的整数实例组合，并对每个组合检查 TTFT、TPOT 和 KV Cache 容量约束。"
+        },
+        {
+          "subtitle": "整数部署配置的最优解",
+          "formula": "(N_P*, N_D*) = argmax min(N_P · λ_P, N_D · λ_D)；N_P、N_D ∈ 正整数；TTFT ≤ 5 s；TPOT ≤ 12.5 ms；B_D ≤ B_D^max",
+          "desc": "在满足卡数预算、实例部署粒度、缓存容量及目标时延统计口径的可行配置中，选择可持续请求吞吐最大的组合。若 D 侧部署要求多个 DP 单元共同组成完整实例，还需将相应的 DP 组合粒度纳入可行域。"
+        },
+        {
+          "subtitle": "56 卡基线的单卡请求处理能力",
+          "formula": "λ_P / g_P ≈ 0.543 req/s/卡；λ_D / g_D ≈ 0.407 req/s/卡",
+          "desc": "根据 420 并发实测工作点，将集群请求吞吐分别按 P 侧 24 卡和 D 侧 32 卡归一，得到两侧单卡请求处理能力。计算采用原始集群吞吐及卡数，避免使用已舍入的单实例吞吐重复折算。"
+        },
+        {
+          "subtitle": "56 卡基线的 PD 卡数配比验算",
+          "formula": "G_P / G_D = 0.407 / 0.543 ≈ 0.75:1；3P（24 卡）:8DP（32 卡）= 0.75:1",
+          "desc": "按单卡处理能力折算得到的 PD 卡数配比与实际部署的 24 卡 Prefill、32 卡 Decode 配置吻合。该结果验证了实测均值口径下的配比换算关系。由于两侧吞吐均由同一集群工作点分摊得到，仍需独立标定及其他配比实测才能确认全局最优性。"
+        },
+        {
+          "subtitle": "均值 SLO 与尾延迟约束",
+          "formula": "TTFT Avg 4,590.97 ms ≤ 5 s；TPS Avg 90.22 tok/s/user ≥ 80 tok/s；ITL Avg 11.75 ms ≤ 12.5 ms；ITL P90 14.15 ms > 12.5 ms；ITL P99 19.98 ms > 12.5 ms",
+          "desc": "现有配置的平均 TTFT 和平均单用户 TPS 满足目标。若将 ITL P90 或 P99 ≤ 12.5 ms 作为严格验收条件，需适当提高 D 侧卡数占比或降低单 DP 运行并发，并重新标定 λ_D。ITL 与 TPOT 的统计粒度存在差异，严格验收时需统一指标定义。"
+        },
+        {
+          "subtitle": "首 token 尾延迟对配比的约束",
+          "formula": "TTFT P50 = 2,405.81 ms；TTFT P99 = 52,804.25 ms > 5 s",
+          "desc": "若首 token 延迟同样采用 P99 ≤ 5 s 的验收口径，当前工作点未满足要求。需进一步分解 Prefill 排队、缓存未命中计算、外部 KV 加载和跨实例传输时间。在固定卡数下提高 D 侧占比时，还需同步检查 P 侧服务能力及 TTFT 尾延迟。"
+        }
+      ],
+      "table": {
+        "title": "56 卡 3P1D 配比验算与 SLO 边界检查",
+        "headers": [
+          "验算项目",
+          "公式或指标",
+          "基线结果",
+          "判断与适用范围"
+        ],
+        "rows": [
+          [
+            "总卡数预算",
+            "G = G_P + G_D",
+            "56 卡",
+            "满足基线资源预算"
+          ],
+          [
+            "Prefill 资源配置",
+            "N_P · g_P",
+            "3P（24 卡）",
+            "单实例 8 卡"
+          ],
+          [
+            "Decode 资源配置",
+            "N_D · g_D",
+            "8DP（32 卡）",
+            "单 DP 单元 4 卡"
+          ],
+          [
+            "实例与 DP 单元配比",
+            "N_P : N_D",
+            "3 : 8",
+            "以 P 实例和 D 侧 DP 单元计量"
+          ],
+          [
+            "P 侧单实例请求吞吐",
+            "λ_P",
+            "4.34 req/s",
+            "基线工作点分摊值"
+          ],
+          [
+            "D 侧单 DP 请求吞吐",
+            "λ_D",
+            "1.63 req/s",
+            "基线工作点分摊值"
+          ],
+          [
+            "P 侧单卡请求处理能力",
+            "λ_P / g_P",
+            "0.543 req/s/卡",
+            "按 P 侧总卡数归一"
+          ],
+          [
+            "D 侧单卡请求处理能力",
+            "λ_D / g_D",
+            "0.407 req/s/卡",
+            "按 D 侧总卡数归一"
+          ],
+          [
+            "模型换算卡数配比",
+            "(λ_D / g_D) / (λ_P / g_P)",
+            "0.407 / 0.543 ≈ 0.75:1",
+            "与实测均值口径吻合"
+          ],
+          [
+            "实际部署卡数配比",
+            "G_P : G_D",
+            "24 : 32 = 0.75:1",
+            "与模型换算结果一致"
+          ],
+          [
+            "集群实测请求吞吐",
+            "λ_cluster",
+            "13.03 req/s",
+            "420 并发工作点"
+          ],
+          [
+            "首 token 延迟均值",
+            "TTFT Avg ≤ 5 s",
+            "4,590.97 ms",
+            "满足均值约束"
+          ],
+          [
+            "首 token 延迟中位数",
+            "TTFT P50",
+            "2,405.81 ms",
+            "低于 5 s"
+          ],
+          [
+            "首 token 延迟尾分位",
+            "TTFT P99",
+            "52,804.25 ms",
+            "若采用 P99 ≤ 5 s，未满足约束"
+          ],
+          [
+            "单用户生成速率均值",
+            "TPS Avg ≥ 80 tok/s",
+            "90.22 tok/s/user",
+            "满足均值约束"
+          ],
+          [
+            "单用户生成速率中位数",
+            "TPS P50",
+            "85.03 tok/s/user",
+            "高于 80 tok/s"
+          ],
+          [
+            "输出 token 间隔均值",
+            "ITL Avg",
+            "11.75 ms",
+            "低于 12.5 ms"
+          ],
+          [
+            "输出 token 间隔中位数",
+            "ITL P50",
+            "11.76 ms",
+            "低于 12.5 ms"
+          ],
+          [
+            "输出 token 间隔尾分位",
+            "ITL P90",
+            "14.15 ms",
+            "若采用 P90 ≤ 12.5 ms，未满足约束"
+          ],
+          [
+            "输出 token 间隔尾分位",
+            "ITL P99",
+            "19.98 ms",
+            "若采用 P99 ≤ 12.5 ms，未满足约束"
+          ]
+        ]
+      },
+      "note": "56 卡基线的 PD 卡数配比为 0.75:1，与实测均值口径下的吞吐换算结果吻合。当前数据支持将该配比作为后续离线标定及配置对比的参考工作点。严格尾延迟约束下的最优配比尚未确定，需结合独立标定的单实例曲线、分层缓存容量与命中率关系以及不同整数部署配置的端到端实测结果重新求解。"
+    },
+    {
+      "id": "ch3",
+      "title": "第三章：Little's Law 最大并发会话数与闭环迭代",
+      "demand": "本章建模诉求：将集群稳态吞吐、会话交互周期、解码侧 KV Cache 容量与预填充侧目标命中率统一到最大并发会话数模型，建立可通过实测工作点校核的闭环求解方法。",
+      "intro": "在闭环交互负载下，每个会话依次经历首 Token 等待、持续解码和用户思考三个阶段。根据 Little's Law，稳态并发会话数等于请求吞吐率与平均会话周期的乘积。考虑 KV Cache 驻留容量和服务质量约束后，最大并发会话数由各项约束中的最小值决定。",
+      "blocks": [
+        {
+          "subtitle": "平均会话周期",
+          "formula": "T_cycle = TTFT̄ + OSL̄ · TPOT̄ + T̄_think",
+          "desc": "TTFT̄ 为平均首 Token 延迟，OSL̄ 为平均输出长度，TPOT̄ 为平均单 Token 生成耗时，T̄_think 为相邻请求之间的平均思考时间。平均解码时长 T̄_decode = OSL̄ · TPOT̄。思考阶段计入会话周期，期间不占用活跃解码并发。"
+        },
+        {
+          "subtitle": "解码阶段活跃占比",
+          "formula": "η_D = (OSL̄ · TPOT̄) / T_cycle",
+          "desc": "η_D 表示单个会话处于解码阶段的平均时间占比。稳态下，C 个并发会话对应的平均活跃解码请求数为 C · η_D，可据此将解码侧 KV Cache 容量折算为可支撑的总会话数。"
+        },
+        {
+          "subtitle": "最大并发会话数",
+          "formula": "C_max = min(λ_cluster · T_cycle, N_D · M_{D,KV} / (L̄ · s_KV · η_D), C_{HBM,P}(h_target))",
+          "desc": "第一项为满足服务质量约束时的集群吞吐上限。第二项为解码侧 KV Cache 容量上限，其中 N_D 为解码资源单元数，M_{D,KV} 为单个解码资源单元可用的 KV Cache 容量，L̄ 为平均驻留序列长度，s_KV 为单 Token 的 KV Cache 字节数。第三项为预填充侧 HBM 在目标命中率 h_target 下可支撑的最大会话数。"
+        },
+        {
+          "subtitle": "各阶段在途请求数",
+          "formula": "N_P = λ_cluster · TTFT̄；N_D,active = λ_cluster · T̄_decode；N_inflight = λ_cluster · (TTFT̄ + T̄_decode)",
+          "desc": "分别计算首 Token 等待阶段、解码阶段和整个请求处理阶段的平均在途请求数。总在途请求数不包含处于思考阶段的会话，可与调度器及服务端采集的稳态均值交叉校核。"
+        },
+        {
+          "subtitle": "并发容量的不动点迭代",
+          "formula": "预设 C → 估算 W(C) 与各层命中率 → 重算 P/D 配比与 λ_cluster → 校核 C' → 更新 C",
+          "desc": "先预设并发会话数 C，根据活跃工作集和缓存容量估算各层命中率，再计算预填充侧回源开销、解码侧负载及满足服务质量约束的 P/D 配比，得到 λ_cluster 和新的 T_cycle。代入最大并发公式得到 C'，将其作为下一轮输入。进行 2–3 轮不动点迭代，检查 C' 与 C 的差异、瓶颈位置及目标命中率是否稳定。若仍未收敛，继续迭代并检查命中率曲线和排队模型。"
+        }
+      ],
+      "table": {
+        "title": "56 卡稳态工作点与 Little's Law 校核",
+        "headers": [
+          "校核指标",
+          "模型计算或输入",
+          "实测值",
+          "说明"
+        ],
+        "rows": [
+          [
+            "并发会话数 C",
+            "420",
+            "420",
+            "闭环负载设定"
+          ],
+          [
+            "稳态吞吐率 λ",
+            "13.03 req/s",
+            "13.03 req/s",
+            "集群稳态请求吞吐"
+          ],
+          [
+            "平均会话周期 T_cycle",
+            "32.23 s",
+            "—",
+            "由 C / λ 反推"
+          ],
+          [
+            "平均首 Token 延迟 TTFT̄",
+            "4.59 s",
+            "4.59 s",
+            "首 Token 等待阶段"
+          ],
+          [
+            "平均解码时长 T̄_decode",
+            "11.27 s",
+            "11.27 s",
+            "持续解码阶段"
+          ],
+          [
+            "平均思考时间 T̄_think",
+            "16.37 s",
+            "—",
+            "由 T_cycle − TTFT̄ − T̄_decode 反推"
+          ],
+          [
+            "解码阶段活跃占比 η_D",
+            "34.97%",
+            "—",
+            "由 T̄_decode / T_cycle 计算"
+          ],
+          [
+            "理论总在途请求数",
+            "206.7",
+            "206.67",
+            "首 Token 等待与解码阶段合计"
+          ],
+          [
+            "P 在途请求数",
+            "59.82",
+            "59.82",
+            "首 Token 等待阶段"
+          ],
+          [
+            "D 在途请求数",
+            "146.80",
+            "146.81",
+            "活跃解码阶段"
+          ]
+        ]
+      },
+      "note": "56 卡工作点下，理论总在途请求数及 P、D 分阶段在途请求数与实测均值接近，支持使用平均会话周期和解码活跃占比进行稳态容量折算。表中保留原始校核结果及其精度，使用展示精度下的均值重新计算时可能存在舍入差异。该工作点可用于校核 Little's Law，最大并发上限仍需结合不同负载下的吞吐和命中率曲线确定。"
+    },
+    {
+      "id": "ch4",
+      "title": "第四章：KV Cache 池分层容量建模与 HBM 池化收益",
+      "demand": "本章建模诉求：建立预填充侧 HBM、解码侧 HBM 与共享 L2 DRAM 的分层容量账本，量化跨层镜像冗余、历史 KV Cache 复用空间及 HBM 池化对远端读流量和有效缓存容量的影响。",
+      "intro": "分层 KV Cache 的物理占用包含活跃请求、历史缓存和跨层重复副本。容量建模需要分别统计各层物理上限、实际占用、可复用历史块及层间交集，并结合路由策略评估可访问的缓存范围。HBM 池化扩大跨节点复用范围，Exclusive 策略通过减少跨层重复驻留释放 DRAM 容量。",
+      "blocks": [
+        {
+          "subtitle": "活跃会话工作集",
+          "formula": "W(C) ≈ C · ISL̄ · s_KV",
+          "desc": "ISL̄ 为平均输入长度，s_KV 为单 Token 的 KV Cache 字节数。采用平均输入长度估计活跃会话对应的历史 KV Cache 工作集，用于计算各层缓存的容量覆盖率。实际命中率还受前缀共享、访问分布、路由亲和性和淘汰策略影响。"
+        },
+        {
+          "subtitle": "L2 有效独享容量",
+          "formula": "M_{L2,eff} = M_{L2,used} − |HBM ∩ L2|",
+          "desc": "M_{L2,used} 为 L2 已用物理容量，|HBM ∩ L2| 为 HBM 与 L2 中重复驻留的 KV Cache 容量。扣除镜像冗余后得到 L2 独享的数据容量。统计交集时应统一采样窗口、集群范围和缓存块标识。"
+        },
+        {
+          "subtitle": "全集群有效驻留容量",
+          "formula": "|HBM ∪ L2| = |HBM| + |L2| − |HBM ∩ L2|",
+          "desc": "使用集合并集计算全集群去重后的有效驻留容量。Exclusive 策略减少 HBM 与 L2 的重复副本，使释放出的 DRAM 空间能够容纳更多历史 KV Cache，降低容量压力下的淘汰频率。"
+        },
+        {
+          "subtitle": "解码侧历史块复用",
+          "formula": "M_{D,active} ≈ C · η_D · L̄ · s_KV；D_only_idle ⊆ D_only",
+          "desc": "解码侧优先保障活跃请求的 KV Cache 驻留需求。D_only 表示仅存于解码侧的历史块，D_only_idle 表示其中可零干扰复用的空闲块。复用时优先访问空闲历史块，并分别统计活跃解码占用和历史块驻留情况。"
+        },
+        {
+          "subtitle": "L2 远端读流量降幅",
+          "formula": "L2 远端读流量降幅 ≈ Δh_HBM / (1 − h_L0)",
+          "desc": "h_L0 为基线本地 HBM 命中率，Δh_HBM 为池化后增加的 HBM 命中率。在请求分布、平均读取粒度及统计口径一致时，可用新增 HBM 命中量占原远端读取需求的比例估算 L2 远端读流量降幅。"
+        }
+      ],
+      "table": {
+        "title": "56 卡 KV Cache 分层容量账本与 HBM 池化收益",
+        "headers": [
+          "资源层或收益项",
+          "容量或命中率",
+          "稳态观测与建模说明"
+        ],
+        "rows": [
+          [
+            "活跃工作集 W(420)",
+            "≈ 2.05–2.10 TiB",
+            "420 × 4.89 GiB"
+          ],
+          [
+            "3P HBM 容量上限",
+            "730.07 GiB",
+            "覆盖约 35% 工作集，单 P 约驻留 48 会话，纯负载均衡本地命中率仅 5.84%"
+          ],
+          [
+            "8D HBM 容量上限",
+            "1,843.11 GiB",
+            "活跃解码仅需 146.8 × 4.89 ≈ 718 GiB"
+          ],
+          [
+            "仅存于 D 的历史块 D_only",
+            "1,169.7–1,187.2 GiB",
+            "解码侧历史 KV Cache 驻留量"
+          ],
+          [
+            "零干扰空闲块 D_only_idle",
+            "296.9–306.9 GiB",
+            "包含于 D_only，可优先用于跨节点复用"
+          ],
+          [
+            "共享 L2 DRAM 容量上限",
+            "7,760.00 GiB（7.58 TiB）",
+            "共享缓存池物理容量"
+          ],
+          [
+            "L2 DRAM 无去重稳态占用",
+            "6,900.80 GiB（88.93%）",
+            "包含与 HBM 重复驻留的缓存块"
+          ],
+          [
+            "HBM ∩ DRAM 镜像冗余",
+            "1,560.12–1,755.79 GiB",
+            "HBM 与 DRAM 重复驻留的缓存块容量"
+          ],
+          [
+            "稳态全集群镜像冗余",
+            "1.70–1.77 TiB",
+            "占已用 DRAM 的 24.6%–25.7%"
+          ],
+          [
+            "稳态 DRAM 淘汰量",
+            "4.01–4.27 TiB",
+            "稳态 15 分钟内累计淘汰，对应最大系统命中损耗 -0.51% 至 -0.54%"
+          ],
+          [
+            "HBM 总命中率（LB）",
+            "5.84% → 58.67%",
+            "全集群 HBM 池化与 Exclusive 策略下的负载均衡路由结果"
+          ],
+          [
+            "HBM 总命中率（亲和）",
+            "18.33% → 61.55%",
+            "全集群 HBM 池化与 Exclusive 策略下的亲和路由结果"
+          ],
+          [
+            "Peer-L1 命中贡献",
+            "+15.31%（LB）/ +2.18%（亲和）",
+            "来自其他预填充资源单元的 HBM 缓存复用"
+          ],
+          [
+            "Decode KV 复用贡献",
+            "+37.52%（LB）/ +41.05%（亲和）",
+            "亲和路由下 94% 以上命中 D-idle"
+          ],
+          [
+            "L2 远端读流量降幅",
+            "56%–60%",
+            "由跨节点 HBM 命中替代部分 L2 回源读取"
+          ],
+          [
+            "Exclusive 可释放镜像冗余 DRAM",
+            "1.70–1.77 TiB",
+            "减少跨层重复驻留后可释放的物理空间"
+          ],
+          [
+            "等效可用容量",
+            "6.9 TiB → 8.6 TiB",
+            "维持现有资源配额时的等效容量收益"
+          ],
+          [
+            "L2 配额压降空间",
+            "25%–50%",
+            "以降低 L2 资源配额为目标时的容量收益估计"
+          ]
+        ]
+      },
+      "note": "容量账本保留各项原始统计口径。活跃工作集区间与单会话容量乘积、解码侧活跃占用与历史块容量、镜像冗余的不同统计范围均需在统一采样窗口下进一步核对，不宜直接相加或互相换算。等效可用容量扩展与 L2 配额压降为两种资源配置方式，收益不重复计入。"
+    },
+    {
+      "id": "ch5",
+      "title": "第五章：64 卡 1:1 稳态对照验算",
+      "demand": "本章建模诉求：利用 64 卡 1:1 稳态工作点校核会话周期、活跃解码并发及 P/D 吞吐边界，分别评估严格尾延迟约束与平均延迟约束下的资源配比和最大并发会话数。",
+      "intro": "稳态工作点的平均输入长度 ISL̄=126.4k，平均输出长度 OSL̄=938.3，h_L1=81.7%，h_ext=13.75%（波峰 22.2%），未命中率 m=4.53%。集群吞吐为 8.85 req/s，TTFT̄=4.84 s，T̄_decode=10.80 s。以该工作点为基准，分别考察不同 ITL 约束对解码容量和预填充资源需求的影响。",
+      "blocks": [
+        {
+          "subtitle": "会话周期与思考时间反推",
+          "formula": "T_cycle = 240/8.85 = 27.12 s；T̄_think = T_cycle − TTFT̄ − T̄_decode ≈ 11.48 s",
+          "desc": "根据闭环并发会话数和稳态吞吐反推平均会话周期，扣除首 Token 等待与解码时长后得到平均思考时间。该周期用于估算吞吐变化对应的并发容量。"
+        },
+        {
+          "subtitle": "活跃解码并发校核",
+          "formula": "N_D,active = λ_cluster · T̄_decode = 8.85 × 10.80 ≈ 95.6",
+          "desc": "理论活跃解码请求数为 95.6，实测均值为 102.9。两者存在差异，需结合调度器对运行中请求的统计范围、解码阶段边界及采样窗口进行核对。配比分析保留实测运行并发作为延迟工作点。"
+        },
+        {
+          "subtitle": "情况 A 的严格尾延迟约束",
+          "formula": "ITL P90/P99 ≤ 12.5 ms；Avg TTFT ≤ 5 s；λ_D ≈ 9.0–9.5 req/s；λ_P ≈ 8.8–9.2 req/s",
+          "desc": "32 卡 D 在 d_running=103（12.9 req/DP）时，ITL P50=11.49 ms、P90=12.13 ms、P99=12.92 ms。P90 满足约束，P99 超过 12.5 ms。依据给定容量估计，32 卡 P 与 32 卡 D 的吞吐边界接近，1:1（32P:32D）接近最优，C_max≈240–260。严格约束下的可行上限仍需通过降低解码并发并复测 P99 确认。"
+        },
+        {
+          "subtitle": "情况 B 的平均延迟约束与解码容量外推",
+          "formula": "ITL Avg/P50 ≤ 12.5 ms；Avg TTFT ≤ 5 s；ITL P50 = 10.03 ms → 11.49 ms；k_D ≈ 0.11–0.13 ms/(req·DP)",
+          "desc": "由轻载 10.03 ms 至稳态 11.49 ms 的变化估算解码延迟斜率。线性外推至 ITL P50 达到 12.5 ms 时，每 DP 可承载 20–22 并发，全集群 d_running≈165，32 卡 D 的 λ_D≈14–15 req/s。此时 32 卡 P 的 λ_P≈9.0 req/s，预填充侧成为主要吞吐约束。"
+        },
+        {
+          "subtitle": "情况 B 的资源配比与并发容量",
+          "formula": "λ_cluster = min(λ_P, λ_D)；40P:24D（1.6:1，5P+3D 节点）；λ_cluster ≈ 11.0 req/s；C_max ≈ 300",
+          "desc": "在平均延迟约束下，将部分解码资源调整至预填充侧。按给定外推结果，最优配比为 40P:24D（1.6:1，5P+3D 节点），总 RPS 约 11.0 req/s。沿用基准会话周期估算，最大并发会话数约为 300。该配比需要通过实际部署复核平均 ITL、P50、平均 TTFT 及缓存命中率。"
+        },
+        {
+          "subtitle": "预填充侧回源与排队优化",
+          "formula": "h_ext ↓ → S_P ↓ → 排队方差降低 → λ_P ↑",
+          "desc": "外部回源占比为 13.75%，波峰达到 22.2%。通过 HBM 池化使 Peer-L1 替代部分 L2 回源，并结合前缀归属路由减少跨层重复读取和集中回源。优化目标为缩短预填充服务时间 S_P，降低排队方差，提高平均 TTFT 约束下可持续的 λ_P。"
+        }
+      ],
+      "table": {
+        "title": "64 卡 1:1 稳态工作点与两种服务质量约束下的容量对照",
+        "headers": [
+          "指标",
+          "稳态实测或基准校核",
+          "情况 A（严格尾延迟）",
+          "情况 B（平均延迟）"
+        ],
+        "rows": [
+          [
+            "卡数与资源配比",
+            "64 卡，32P:32D",
+            "32P:32D（1:1）",
+            "40P:24D（1.6:1，5P+3D 节点）"
+          ],
+          [
+            "平均输入长度 ISL̄",
+            "126.4k",
+            "沿用基准负载",
+            "沿用基准负载"
+          ],
+          [
+            "平均输出长度 OSL̄",
+            "938.3",
+            "沿用基准负载",
+            "沿用基准负载"
+          ],
+          [
+            "h_L1",
+            "81.7%",
+            "基准工作点",
+            "调整配比后待复测"
+          ],
+          [
+            "h_ext",
+            "13.75%（波峰 22.2%）",
+            "基准工作点",
+            "调整配比后待复测"
+          ],
+          [
+            "未命中率 m",
+            "4.53%",
+            "基准工作点",
+            "调整配比后待复测"
+          ],
+          [
+            "平均 TTFT",
+            "4.84 s",
+            "≤ 5 s",
+            "≤ 5 s"
+          ],
+          [
+            "平均解码时长",
+            "10.80 s",
+            "基准工作点",
+            "调整配比后待复测"
+          ],
+          [
+            "平均会话周期",
+            "27.12 s",
+            "基准周期估算",
+            "基准周期估算"
+          ],
+          [
+            "平均思考时间",
+            "≈ 11.48 s",
+            "沿用基准负载",
+            "沿用基准负载"
+          ],
+          [
+            "活跃解码请求数",
+            "理论 95.6，实测均值 102.9",
+            "d_running=103",
+            "32 卡 D 外推 d_running≈165"
+          ],
+          [
+            "每 DP 解码并发",
+            "12.9 req/DP",
+            "12.9 req/DP 工作点",
+            "20–22 并发"
+          ],
+          [
+            "ITL 约束",
+            "P50=11.49 / P90=12.13 / P99=12.92 ms",
+            "P90/P99 ≤ 12.5 ms",
+            "Avg/P50 ≤ 12.5 ms"
+          ],
+          [
+            "32 卡 D 吞吐边界 λ_D",
+            "—",
+            "≈ 9.0–9.5 req/s",
+            "≈ 14–15 req/s"
+          ],
+          [
+            "32 卡 P 吞吐边界 λ_P",
+            "—",
+            "≈ 8.8–9.2 req/s",
+            "≈ 9.0 req/s"
+          ],
+          [
+            "集群总 RPS",
+            "8.85 req/s",
+            "受 P、D 两侧吞吐边界共同约束",
+            "约 11.0 req/s"
+          ],
+          [
+            "并发会话数",
+            "240",
+            "C_max≈240–260",
+            "C_max≈300"
+          ],
+          [
+            "主要容量约束",
+            "外部回源排队与解码尾延迟",
+            "P、D 吞吐边界接近，P99 待复核",
+            "预填充侧吞吐"
+          ]
+        ]
+      },
+      "note": "情况 A 的实测 P99=12.92 ms，超过 12.5 ms 的严格约束，C_max≈240–260 为待验证的容量估计。情况 B 基于轻载至稳态的延迟斜率外推，尚需验证高并发区间的线性关系及 Avg ITL。40P:24D 与 1.6:1 均按给定口径保留，实际卡数比与标称配比存在差异，部署时以 40P:24D（5P+3D 节点）为准。"
+    }
+  ],
+  "missingParams": {
+    "title": "待补充离线标定参数清单",
+    "demand": "本章建模诉求：明确当前基线已具备的实测工作点与尚需补充的离线扫参项，以便后续实现全参数闭合。",
+    "headers": [
+      "参数符号",
+      "物理含义",
+      "当前状态",
+      "推荐标定实验"
+    ],
+    "rows": [
+      [
+        "T_0(L̄)",
+        "平均驻留序列长度为 L̄ 时的解码基础迭代耗时",
+        "待补充",
+        "固定模型、并行配置和解码策略，在低并发条件下扫描上下文长度，记录单次解码迭代耗时及 ITL 分布，拟合基础耗时随序列长度变化的曲线。"
+      ],
+      [
+        "k_D(L̄)",
+        "不同平均驻留序列长度下，解码迭代耗时随每 DP 活跃请求数变化的斜率",
+        "待补充",
+        "按上下文长度分组扫描每 DP 解码并发，记录迭代耗时及 ITL 的 Avg、P50、P90、P99，拟合各负载区间的斜率并识别非线性区间。"
+      ],
+      [
+        "MTP 平均接受长度 α",
+        "每次解码迭代平均接受的 Token 数，用于将迭代吞吐折算为有效输出吞吐",
+        "待补充",
+        "固定推理配置，按输入长度、输出长度、请求类型和解码并发分组，采集每轮接受长度及其分布，计算工作负载加权平均接受长度。"
+      ],
+      [
+        "C_P",
+        "预填充侧有效计算能力，用于估算未命中 Token 对应的计算服务时间",
+        "待补充",
+        "控制缓存命中率并隔离外部回源，扫描未命中输入长度、批处理规模和预填充并发，采集纯计算耗时与有效 Token 吞吐。"
+      ],
+      [
+        "BW_load",
+        "KV Cache 加载有效带宽，区分 L2 DRAM 与 Peer-L1 HCCS/RDMA 读取路径",
+        "待补充",
+        "分别固定 L2 DRAM、Peer-L1 HCCS 和 Peer-L1 RDMA 读取路径，扫描缓存块大小、传输数据量、并发读取数及链路竞争程度，测量有效带宽与加载延迟分布。"
+      ],
+      [
+        "BW_{P→D}",
+        "预填充侧向解码侧传输 KV Cache 的有效带宽",
+        "待补充",
+        "固定 P/D 拓扑和传输路径，扫描 KV Cache 传输量、并发传输数及收发节点组合，记录端到端传输耗时、有效带宽和通信计算重叠情况。"
+      ],
+      [
+        "t_sched",
+        "请求调度、批次组织、跨阶段交接等环节的固定时间开销",
+        "待补充",
+        "在低负载及不同批处理规模下采集请求入队、调度、计算、传输和阶段交接时间戳，扣除可独立测量的计算与传输耗时，估计调度开销。"
+      ],
+      [
+        "(C_a², C_s²)",
+        "请求到达间隔与服务时间的平方变异系数，用于估算排队等待时间",
+        "待补充",
+        "在稳态与突发负载下分别采集请求到达间隔和服务时间序列，按缓存命中路径、请求长度及负载区间分组，计算平方变异系数并校核排队模型。"
+      ],
+      [
+        "h(M_P, M_L2, C)",
+        "预填充侧 HBM 容量、共享 L2 容量和并发会话数共同决定的缓存命中率函数",
+        "待补充",
+        "固定请求访问序列，分别扫描预填充侧 HBM 配额、L2 配额和并发会话数，对比负载均衡、前缀归属路由、HBM 池化及 Exclusive 策略，记录分层命中率、镜像冗余、淘汰量和远端读流量。"
+      ]
+    ]
+  }
+};
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/\n/g, "<br>");
+  }
+
+  function renderTable(tbl) {
+    var html = "";
+    if (tbl.title) html += '<div class="tbl-title">' + esc(tbl.title) + '</div>';
+    html += '<div class="tbl-scroll"><table><thead><tr>';
+    (tbl.headers || []).forEach(function(h) {
+      html += '<th>' + esc(h) + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    (tbl.rows || []).forEach(function(row) {
+      html += '<tr>';
+      row.forEach(function(cell) {
+        var str = String(cell == null ? "" : cell);
+        if (str.indexOf("待补充") !== -1) {
+          html += '<td><span class="badge-todo">' + esc(str) + '</span></td>';
+        } else {
+          html += '<td>' + esc(str) + '</td>';
+        }
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table></div>';
+    return html;
+  }
+
+  // Render Goal Banner
+  var g = MODEL_DOC.goal;
+  document.getElementById("goalBanner").innerHTML =
+    '<h2>' + esc(g.title) + '</h2>' +
+    '<p>' + esc(g.summary) + '</p>' +
+    '<div class="goal-pills">' +
+    (g.highlights || []).map(function(h) { return '<span class="goal-pill">' + esc(h) + '</span>'; }).join("") +
+    '</div>';
+
+  // Render Baseline Table
+  document.getElementById("baselinePanel").innerHTML =
+    '<div class="panel-head"><h2>' + esc(g.baselineTable.title) + '</h2></div>' +
+    renderTable({ title: "", headers: g.baselineTable.headers, rows: g.baselineTable.rows });
+
+  // Render Chapter Nav & Cards
+  var chNav = document.getElementById("chNav");
+  var chWrap = document.getElementById("chaptersWrap");
+  (MODEL_DOC.chapters || []).forEach(function(ch) {
+    var a = document.createElement("a");
+    a.className = "btn";
+    a.href = "#" + ch.id;
+    a.textContent = ch.title.split("：")[0];
+    chNav.appendChild(a);
+
+    var sec = document.createElement("section");
+    sec.className = "ch-card";
+    sec.id = ch.id;
+    var inner = '<h2>' + esc(ch.title) + '</h2>';
+    inner += '<div class="demand-box">' + esc(ch.demand) + '</div>';
+    if (ch.intro) inner += '<p class="ch-intro">' + esc(ch.intro) + '</p>';
+    (ch.blocks || []).forEach(function(bl) {
+      inner += '<div class="formula-block">';
+      inner += '<h3>' + esc(bl.subtitle) + '</h3>';
+      if (bl.formula) inner += '<div class="formula-code">' + esc(bl.formula) + '</div>';
+      if (bl.desc) inner += '<p class="formula-desc">' + esc(bl.desc) + '</p>';
+      inner += '</div>';
+    });
+    if (ch.table) inner += renderTable(ch.table);
+    if (ch.note) inner += '<div class="ch-note">' + esc(ch.note) + '</div>';
+    sec.innerHTML = inner;
+    chWrap.appendChild(sec);
+  });
+
+  // Render Missing Params Panel
+  var mp = MODEL_DOC.missingParams;
+  document.getElementById("missingPanel").innerHTML =
+    '<h2>' + esc(mp.title) + '</h2>' +
+    '<div class="demand-box">' + esc(mp.demand) + '</div>' +
+    renderTable({ title: "", headers: mp.headers, rows: mp.rows });
+
+  // Interactive Simulator
+  var PRESETS = [
+    {
+      id: "p56_base",
+      label: "56 卡 3P1D 基线（纯 L2，420 并发）",
+      ttft: 5.0, tps: 80, cards: 56, isl: 126, osl: 961, think: 16.4, mode: "none",
+      sKvKiB: 40.47, gp: 8, gd: 4, mPKv: 243.36, mDKv: 230.39, mL2: 7760,
+      note: "已按 56 卡 3P1D 实测单工作点校准：24P:32D（0.75:1），平均输入 126.2K tok、输出 961 tok，在途 P=59.82、D=146.81、总在途=206.7（与实测 206.67 吻合）。"
+    },
+    {
+      id: "p56_pool",
+      label: "56 卡 3P1D + 全集群 HBM 池化（Exclusive）",
+      ttft: 5.0, tps: 80, cards: 56, isl: 126, osl: 961, think: 16.4, mode: "full",
+      sKvKiB: 40.47, gp: 8, gd: 4, mPKv: 243.36, mDKv: 230.39, mL2: 5820,
+      note: "开启 P↔P Peer-L1（+15.31%）与 Decode 闲置 KV 复用（+37.52%，其中 94.4% 命中空闲块）后，全集群 HBM 总命中率可达 58.67%（亲和组 61.55%），L2 远端读流量降低 56%–60%，Exclusive 排他策略释放 1.70–1.77 TiB 镜像冗余 DRAM。"
+    },
+    {
+      id: "p64_steady",
+      label: "64 卡 1:1 稳态验算（240 并发，情况 A/B）",
+      ttft: 5.0, tps: 80, cards: 64, isl: 126, osl: 938, think: 11.5, mode: "none",
+      sKvKiB: 40.47, gp: 8, gd: 4, mPKv: 243.36, mDKv: 230.39, mL2: 7760,
+      note: "64 卡稳态实测：h_L1=81.7%、h_ext=13.75%（波峰 22.2%）、m=4.53%、TTFT=4.84 s、T_decode=10.80 s、T_think≈11.48 s。切换上方情况 A/B 可对照严格 P90/P99 与 Avg/P50 两种 TPOT 口径。"
+    }
+  ];
+
+  var curPreset = "p56_base";
+  var curCase = "A";
+
+  var presetBar = document.getElementById("presetBar");
+  PRESETS.forEach(function(p) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset-btn" + (p.id === curPreset ? " active" : "");
+    b.textContent = p.label;
+    b.dataset.id = p.id;
+    b.addEventListener("click", function() {
+      curPreset = p.id;
+      document.querySelectorAll(".preset-btn").forEach(function(x) {
+        x.classList.toggle("active", x.dataset.id === curPreset);
+      });
+      document.getElementById("inTtft").value = p.ttft;
+      document.getElementById("inTps").value = p.tps;
+      document.getElementById("inCards").value = p.cards;
+      document.getElementById("inIsl").value = p.isl;
+      document.getElementById("inOsl").value = p.osl;
+      document.getElementById("inThink").value = p.think;
+      document.getElementById("inMode").value = p.mode;
+      document.getElementById("caseToggle").classList.toggle("show", curPreset === "p64_steady");
+      updateSim();
+    });
+    presetBar.appendChild(b);
+  });
+
+  document.querySelectorAll("#caseToggle .pill-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      curCase = btn.dataset.case;
+      document.querySelectorAll("#caseToggle .pill-btn").forEach(function(x) {
+        x.classList.toggle("active", x.dataset.case === curCase);
+      });
+      updateSim();
+    });
+  });
+
+  ["inTtft", "inTps", "inCards", "inIsl", "inOsl", "inThink", "inMode"].forEach(function(id) {
+    document.getElementById(id).addEventListener("input", updateSim);
+    document.getElementById(id).addEventListener("change", updateSim);
+  });
+
+  function updateSim() {
+    var ttft = parseFloat(document.getElementById("inTtft").value);
+    var tps = parseFloat(document.getElementById("inTps").value);
+    var tpotMs = 1000 / tps;
+    var cards = parseInt(document.getElementById("inCards").value, 10);
+    var islK = parseFloat(document.getElementById("inIsl").value);
+    var isl = islK * 1000;
+    var osl = parseFloat(document.getElementById("inOsl").value);
+    var think = parseFloat(document.getElementById("inThink").value);
+    var mode = document.getElementById("inMode").value;
+
+    document.getElementById("lblTtft").textContent = ttft.toFixed(1) + " s";
+    document.getElementById("lblTps").textContent = tps + " tok/s (" + tpotMs.toFixed(1) + " ms)";
+    document.getElementById("lblCards").textContent = cards + " 卡";
+    document.getElementById("lblIsl").textContent = islK.toFixed(0) + "K tok";
+    document.getElementById("lblOsl").textContent = Math.round(osl) + " tok";
+    document.getElementById("lblThink").textContent = think.toFixed(1) + " s";
+
+    var sKvGiB = 40.47 / (1024 * 1024); // GiB per token
+    var avgLen = isl + osl / 2;
+    var kvPerReq = avgLen * sKvGiB;
+
+    var pObj = PRESETS.find(function(x) { return x.id === curPreset; }) || PRESETS[0];
+
+    var gP, gD, rpsCluster, cMax, bottleneck, hHbmPct, l2DropPct, dupPct, mL2Cap, dActGiB, noteText;
+
+    if (curPreset === "p64_steady" && cards === 64 && Math.abs(islK - 126) < 2 && Math.abs(osl - 938) < 20) {
+      if (curCase === "A") {
+        gP = 32; gD = 32; rpsCluster = 8.95; cMax = 248; bottleneck = "P/D 双侧贴边（严卡 P90/P99）";
+        dActGiB = 102.9 * kvPerReq;
+        noteText = "情况 A（严格 P90/P99 ≤ 12.5 ms）：32 卡 D 在 d_running=103（12.9 req/DP）时 ITL P50=11.49 / P90=12.13 / P99=12.92 ms，λ_D≈9.0–9.5 req/s；32 卡 P TTFT Avg=4.84 s，λ_P≈8.8–9.2 req/s；1:1（32P:32D）接近最优，C_max≈240–260。";
+      } else {
+        gP = 40; gD = 24; rpsCluster = 11.0; cMax = 298; bottleneck = "Prefill 受限（需偏向 1.6:1）";
+        dActGiB = 123.8 * kvPerReq;
+        noteText = "情况 B（按 Avg/P50 ≤ 12.5 ms）：ITL P50 外推至 12.5 ms 对应每 DP 约 20–22 并发（32 卡 D λ_D≈14–15 req/s），而 P 仍卡在 λ_P≈9.0 req/s；最优配比 40P:24D（1.6:1），总 RPS 约 11.0 req/s，C_max≈300。";
+      }
+      hHbmPct = mode === "none" ? 81.7 : (mode === "peer" ? 85.0 : 91.0);
+      l2DropPct = mode === "none" ? 0 : (mode === "peer" ? 18 : 51);
+      dupPct = mode === "full" ? 0.0 : 0.25;
+      mL2Cap = mode === "full" ? 5800 : 7760;
+    } else {
+      // Calibrated from 56c 3P1D steady working point
+      var tpotScale = Math.min(1.65, Math.max(0.55, tpotMs / 11.75));
+      var lenScale = Math.max(0.45, Math.min(1.9, 126716 / avgLen));
+      var ttftScale = Math.min(1.45, Math.max(0.55, ttft / 4.59));
+
+      var hL0 = 5.84;
+      var gainPeer = mode === "none" ? 0 : 15.31;
+      var gainD = mode === "full" ? 37.52 : 0;
+      hHbmPct = hL0 + gainPeer + gainD;
+      l2DropPct = mode === "none" ? 0 : (mode === "peer" ? 16.3 : 56.1);
+      dupPct = mode === "full" ? 0.02 : (mode === "peer" ? 0.22 : 0.25);
+
+      var pPoolBoost = mode === "none" ? 1.0 : (mode === "peer" ? 1.06 : 1.18);
+      var lamPPerCard = 0.543 * ttftScale * Math.pow(126235 / isl, 0.72) * pPoolBoost;
+      var lamDPerCard = 0.407 * tpotScale * (961.1 / osl) * Math.pow(lenScale, 0.22);
+
+      var ratio = lamDPerCard / lamPPerCard; // G_P / G_D
+      var rawGP = cards * (ratio / (1 + ratio));
+      gP = Math.max(8, Math.min(cards - 4, Math.round(rawGP / 8) * 8));
+      gD = cards - gP;
+      var nP = gP / 8;
+      var nD = gD / 4;
+
+      var capP = gP * lamPPerCard;
+      var capD = gD * lamDPerCard;
+      rpsCluster = Math.min(capP, capD);
+      var tDecode = (osl * tpotMs) / 1000;
+      var tCycle = Math.min(ttft, 4.59) + tDecode + think;
+      var etaD = tDecode / tCycle;
+      var cByThroughput = rpsCluster * tCycle;
+      var mDTotal = nD * 230.39;
+      var cByDKv = mDTotal / (kvPerReq * Math.max(0.05, etaD));
+
+      cMax = Math.floor(Math.min(cByThroughput, cByDKv));
+      bottleneck = cByDKv < cByThroughput ? "D 侧 KV 容量上限" : (capP <= capD ? "Prefill SLO 速率上限" : "Decode TPOT 上限");
+      dActGiB = Math.min(mDTotal, rpsCluster * tDecode * kvPerReq);
+      mL2Cap = (cards / 56) * (mode === "full" ? 5820 : 7760);
+      noteText = pObj.note;
+    }
+
+    var nPFin = gP / 8;
+    var nDFin = gD / 4;
+    var mPTotal = nPFin * 243.36;
+    var mDTotalFin = nDFin * 230.39;
+    var wsGiB = cMax * isl * sKvGiB;
+    var dIdleGiB = Math.max(0, mDTotalFin - dActGiB);
+    var l2UsedGiB = mL2Cap * 0.889;
+    var l2DupGiB = mode === "full" ? l2UsedGiB * 0.02 : (mPTotal + mDTotalFin) * 0.68 * (mode === "peer" ? 0.85 : 1.0);
+    if (l2DupGiB > l2UsedGiB * 0.65) l2DupGiB = l2UsedGiB * 0.65;
+    var l2ExclGiB = Math.max(0, l2UsedGiB - l2DupGiB);
+    var savedDramTiB = (mode === "full" ? (mPTotal + mDTotalFin) * 0.68 : 0) / 1024;
+
+    document.getElementById("lblPoolInfo").textContent =
+      "HBM 命中 " + hHbmPct.toFixed(1) + "% · L2 " + (mL2Cap / 1024).toFixed(2) + " TiB";
+
+    document.getElementById("simKpis").innerHTML =
+      '<div class="kpi-card t-blue"><div class="kpi-lbl">推荐卡数配比 G_P : G_D</div>' +
+        '<div class="kpi-val">' + gP + 'P : ' + gD + 'D</div>' +
+        '<div class="kpi-sub">' + nPFin + '×P 实例 + ' + nDFin + '×D DP（比例 ' + (gP / gD).toFixed(2) + ':1）</div></div>' +
+      '<div class="kpi-card t-green"><div class="kpi-lbl">最大并发会话 C_max</div>' +
+        '<div class="kpi-val">' + cMax + ' 会话</div>' +
+        '<div class="kpi-sub">总速率 ≈ ' + rpsCluster.toFixed(2) + ' req/s · ' + bottleneck + '</div></div>' +
+      '<div class="kpi-card t-purple"><div class="kpi-lbl">活跃 KV 工作集 W(C)</div>' +
+        '<div class="kpi-val">' + (wsGiB / 1024).toFixed(2) + ' TiB</div>' +
+        '<div class="kpi-sub">单请求 KV ≈ ' + kvPerReq.toFixed(2) + ' GiB（' + Math.round(wsGiB) + ' GiB）</div></div>' +
+      '<div class="kpi-card t-amber"><div class="kpi-lbl">L2 流量降幅 / 释放 DRAM</div>' +
+        '<div class="kpi-val">' + (l2DropPct > 0 ? '-' + l2DropPct.toFixed(0) + '%' : '基线 0%') + '</div>' +
+        '<div class="kpi-sub">' + (mode === "full" ? '预计释放冗余镜像约 ' + savedDramTiB.toFixed(2) + ' TiB' : '开启全集群 HBM 池化 + Exclusive 可大幅减压') + '</div></div>';
+
+    var maxScale = Math.max(wsGiB, mPTotal + mDTotalFin, l2UsedGiB, 100);
+    var pct = function(v) { return Math.min(100, (v / maxScale) * 100).toFixed(1) + "%"; };
+
+    document.getElementById("capBars").innerHTML =
+      '<div class="cap-row"><div class="cap-meta"><span class="name">活跃工作集 W(C_max)</span><span class="val">' + wsGiB.toFixed(0) + ' GiB (' + (wsGiB/1024).toFixed(2) + ' TiB)</span></div>' +
+        '<div class="cap-track"><div class="seg seg-ws" style="width:' + pct(wsGiB) + '"></div></div></div>' +
+      '<div class="cap-row"><div class="cap-meta"><span class="name">集群 HBM KV 池（P + D 活跃 + D 闲置）</span><span class="val">' + (mPTotal + mDTotalFin).toFixed(0) + ' GiB（P ' + mPTotal.toFixed(0) + ' / D 活跃 ' + dActGiB.toFixed(0) + ' / D 闲置 ' + dIdleGiB.toFixed(0) + '）</span></div>' +
+        '<div class="cap-track"><div class="seg seg-p" style="width:' + pct(mPTotal) + '"></div><div class="seg seg-d-act" style="width:' + pct(dActGiB) + '"></div><div class="seg seg-d-idle" style="width:' + pct(dIdleGiB) + '"></div></div></div>' +
+      '<div class="cap-row"><div class="cap-meta"><span class="name">共享 L2 DRAM 稳态占用（独占 vs HBM 镜像）</span><span class="val">' + l2UsedGiB.toFixed(0) + ' GiB（独占 ' + l2ExclGiB.toFixed(0) + ' / 镜像 ' + l2DupGiB.toFixed(0) + '）</span></div>' +
+        '<div class="cap-track"><div class="seg seg-l2-excl" style="width:' + pct(l2ExclGiB) + '"></div><div class="seg seg-l2-dup" style="width:' + pct(l2DupGiB) + '"></div></div></div>';
+
+    document.getElementById("simNote").textContent = noteText;
+  }
+
+  updateSim();
+
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>
