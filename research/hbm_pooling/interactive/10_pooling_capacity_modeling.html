@@ -493,7 +493,7 @@
           "Decode 平均上下文长度",
           "L̄",
           "126,716 tok",
-          "基准数据集负载统计"
+          "按 L̄ = (ISL̄ + (ISL̄ + OSL̄)) / 2 = ISL̄ + OSL̄ / 2 由基准数据集负载统计估算"
         ],
         [
           "单请求 KV 占用",
@@ -591,9 +591,9 @@
       "blocks": [
         {
           "subtitle": "Decode 基础曲线：并发请求数与单 token 生成时间",
-          "formula": "T_TPOT(B_D, L̄) = T_step(B_D, L̄) / α ≈ T_0(L̄) + k_D(L̄) · B_D",
-          "desc": "B_D 为单个 DP 单元的并发请求数，T_step 为单步执行时间，α 为考虑投机解码的输出 token 折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发请求数增加带来的边际时间开销。上述近似公式假设在给定上下文长度下，单步执行时间与 Batch size 呈线性相关，具体关系应以离线实测标定曲线为准。固定上下文长度并扫描并发请求数，在目标工作区间内拟合曲线。",
-          "latex": "T_{\\mathrm{TPOT}}(B_D, \\bar{L}) = \\frac{T_{\\mathrm{step}}(B_D, \\bar{L})}{\\alpha} \\approx T_0(\\bar{L}) + k_D(\\bar{L}) \\cdot B_D"
+          "formula": "L̄ = (ISL̄ + (ISL̄ + OSL̄)) / 2 = ISL̄ + OSL̄ / 2；T_TPOT(B_D, L̄) = T_step(B_D, L̄) / α ≈ T_0(L̄) + k_D(L̄) · B_D",
+          "desc": "L̄ 为 Decode 阶段的平均上下文长度（进入解码时长度约为 ISL̄，生成结束时增长至 ISL̄ + OSL̄，按解码过程中上下文长度近似匀速增长取首尾均值 ISL̄ + OSL̄ / 2）。B_D 为单个 DP 单元的并发请求数，T_step 为单步执行时间，α 为考虑投机解码的输出 token 折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发请求数增加带来的边际时间开销。上述近似公式假设在给定上下文长度下，单步执行时间与 Batch size 呈线性相关，具体关系应以离线实测标定曲线为准。固定上下文长度并扫描并发请求数，在目标工作区间内拟合曲线。",
+          "latex": "\\bar{L} = \\frac{\\overline{\\mathrm{ISL}} + (\\overline{\\mathrm{ISL}} + \\overline{\\mathrm{OSL}})}{2} = \\overline{\\mathrm{ISL}} + \\frac{\\overline{\\mathrm{OSL}}}{2} \\\\[4pt] T_{\\mathrm{TPOT}}(B_D, \\bar{L}) = \\frac{T_{\\mathrm{step}}(B_D, \\bar{L})}{\\alpha} \\approx T_0(\\bar{L}) + k_D(\\bar{L}) \\cdot B_D"
         },
         {
           "subtitle": "Decode 并发上限：TPOT 与 KV HBM 双重约束",
