@@ -47,8 +47,17 @@
   .goal-banner { background: var(--accent-soft); border: 1.5px solid var(--accent); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; }
   .goal-banner h2 { margin: 0 0 6px; font-size: 15.5px; color: var(--accent); }
   .goal-banner p { margin: 0 0 8px; font-size: 13.5px; color: var(--text); }
-  .goal-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-  .goal-pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+  .goal-banner p { margin-bottom: 0; }
+  .diag-svg { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .diag-node { cursor: pointer; transition: opacity .15s ease; }
+  .diag-node:hover rect.card-bg { stroke-width: 2.5; }
+  .diag-node.active rect.card-bg { stroke-width: 2.8; filter: drop-shadow(0 2px 6px rgba(37,99,235,.22)); }
+  .flow { stroke-dasharray: 7 5; animation: diagDash 1.2s linear infinite; }
+  @keyframes diagDash { to { stroke-dashoffset: -24; } }
+  .diag-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; padding: 11px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); border-left: 3.5px solid var(--accent); }
+  .diag-bar-text { font-size: 13px; color: var(--text); flex: 1; min-width: 240px; }
+  .diag-bar-text strong { color: var(--accent); }
+  .diag-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 
   .preset-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   .preset-btn { appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .15s; }
@@ -131,6 +140,7 @@
   tbody tr:hover td { background: var(--accent-soft); }
   .ch-note { background: var(--surface-2); border-left: 3px solid var(--green); border-radius: 0 8px 8px 0; padding: 9px 13px; font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
   .badge-todo { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--amber-soft); color: var(--amber); white-space: nowrap; }
+  .badge-meas { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green); white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -148,6 +158,137 @@
   <p class="sub">围绕 TTFT ≤ 5 s 与单用户 TPS ≥ 80 tok/s（TPOT ≤ 12.5 ms）红线，采用 4 步工程建模法求解最优 PD 配比、最大并发会话数及三层 KV Cache 池容量。</p>
 
   <section class="goal-banner" id="goalBanner"></section>
+
+  <section class="panel" id="archDiagramPanel">
+    <div class="panel-head">
+      <h2>建模分析架构原理图（4 步闭环求解流程）</h2>
+      <span style="font-size:12px;color:var(--muted)">点击图中任意步骤卡片可高亮对应链路并跳转到相应章节</span>
+    </div>
+    <div class="diag-pills" id="diagPills">
+      <button type="button" class="pill-btn active" data-step="s1">1. 单实例离线标定</button>
+      <button type="button" class="pill-btn" data-step="s2">2. 最优 PD 配比</button>
+      <button type="button" class="pill-btn" data-step="s3">3. Little's Law 并发上限</button>
+      <button type="button" class="pill-btn" data-step="s4">4. 三层 KV 池与 HBM 池化闭环</button>
+    </div>
+    <svg class="diag-svg" id="archSvg" viewBox="0 0 960 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4 步闭环容量建模架构原理图">
+      <defs>
+        <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--accent)"/>
+        </marker>
+        <marker id="arrPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--purple)"/>
+        </marker>
+        <marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--green)"/>
+        </marker>
+        <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--amber)"/>
+        </marker>
+      </defs>
+
+      <!-- Left Input Column -->
+      <rect x="20" y="28" width="166" height="214" rx="12" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+      <text x="103" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">约束与输入</text>
+      <rect x="33" y="68" width="140" height="68" rx="8" fill="var(--red-soft)" stroke="var(--red)" stroke-width="1.2"/>
+      <text x="103" y="88" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--red)">业务 SLO 红线</text>
+      <text x="103" y="106" text-anchor="middle" font-size="11" fill="var(--text)">TTFT ≤ 5 s</text>
+      <text x="103" y="123" text-anchor="middle" font-size="11" fill="var(--text)">TPS ≥ 80 (TPOT ≤ 12.5 ms)</text>
+
+      <rect x="33" y="148" width="140" height="80" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+      <text x="103" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">模型与负载画像</text>
+      <text x="103" y="186" text-anchor="middle" font-size="11" fill="var(--text)">ISL / OSL / 思考时间</text>
+      <text x="103" y="203" text-anchor="middle" font-size="11" fill="var(--text)">单 token KV 占用 s<tspan dy="2.5" font-size="8.5">KV</tspan></text>
+      <text x="103" y="220" text-anchor="middle" font-size="10.5" fill="var(--muted)">P / D / L2 物理上限</text>
+
+      <!-- Step 1A: Decode Calibration -->
+      <g class="diag-node active" data-step="s1">
+        <rect class="card-bg" x="232" y="28" width="218" height="96" rx="12" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.8"/>
+        <rect x="232" y="28" width="218" height="24" rx="12" fill="var(--purple-soft)"/>
+        <text x="341" y="44" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--purple)">1A · Decode 离线标定（单 DP）</text>
+        <text x="341" y="70" text-anchor="middle" font-size="11.5" fill="var(--text)">TPOT(B<tspan dy="2.5" font-size="8.5">D</tspan><tspan dy="-2.5">, L) ≤ 12.5 ms</tspan></text>
+        <text x="341" y="89" text-anchor="middle" font-size="11" fill="var(--muted)">与显存容量上限 M<tspan dy="2.5" font-size="8.5">D,KV</tspan><tspan dy="-2.5"> 取小</tspan></text>
+        <text x="341" y="110" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--purple)">输出：单 DP 速率 λ<tspan dy="2.5" font-size="8.5">D</tspan></text>
+      </g>
+
+      <!-- Step 1B: Prefill Calibration -->
+      <g class="diag-node active" data-step="s1">
+        <rect class="card-bg" x="232" y="146" width="218" height="96" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.8"/>
+        <rect x="232" y="146" width="218" height="24" rx="12" fill="var(--accent-soft)"/>
+        <text x="341" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">1B · Prefill 离线标定（单 P）</text>
+        <text x="341" y="188" text-anchor="middle" font-size="11.5" fill="var(--text)">服务时间 S<tspan dy="2.5" font-size="8.5">P</tspan><tspan dy="-2.5">(m, h</tspan><tspan dy="2.5" font-size="8.5">ext</tspan><tspan dy="-2.5">)</tspan></text>
+        <text x="341" y="207" text-anchor="middle" font-size="11" fill="var(--muted)">G/G/1 排队约束 TTFT ≤ 5 s</text>
+        <text x="341" y="228" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--accent)">输出：单 P 安全速率 λ<tspan dy="2.5" font-size="8.5">P</tspan></text>
+      </g>
+
+      <!-- Step 2: Optimal PD Ratio -->
+      <g class="diag-node" data-step="s2">
+        <rect class="card-bg" x="498" y="66" width="184" height="138" rx="12" fill="var(--surface)" stroke="var(--cyan)" stroke-width="1.8"/>
+        <rect x="498" y="66" width="184" height="26" rx="12" fill="var(--cyan-soft)"/>
+        <text x="590" y="83" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--cyan)">2 · 最优 PD 配比求解</text>
+        <text x="590" y="113" text-anchor="middle" font-size="11.5" fill="var(--text)">N<tspan dy="2.5" font-size="8.5">P</tspan><tspan dy="-2.5"> · λ</tspan><tspan dy="2.5" font-size="8.5">P</tspan><tspan dy="-2.5"> = N</tspan><tspan dy="2.5" font-size="8.5">D</tspan><tspan dy="-2.5"> · λ</tspan><tspan dy="2.5" font-size="8.5">D</tspan></text>
+        <text x="590" y="136" text-anchor="middle" font-size="11" fill="var(--muted)">两侧 SLO 边界同时满载</text>
+        <line x1="518" y1="149" x2="662" y2="149" stroke="var(--border)" stroke-width="1"/>
+        <text x="590" y="170" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--cyan)">推荐配比 G<tspan dy="2.5" font-size="8.5">P</tspan><tspan dy="-2.5"> : G</tspan><tspan dy="2.5" font-size="8.5">D</tspan></text>
+        <text x="590" y="190" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">短板速率 λ<tspan dy="2.5" font-size="8.5">cluster</tspan></text>
+      </g>
+
+      <!-- Step 3: Little's Law -->
+      <g class="diag-node" data-step="s3">
+        <rect class="card-bg" x="728" y="42" width="212" height="186" rx="12" fill="var(--surface)" stroke="var(--green)" stroke-width="1.8"/>
+        <rect x="728" y="42" width="212" height="26" rx="12" fill="var(--green-soft)"/>
+        <text x="834" y="59" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--green)">3 · Little's Law 并发上限</text>
+        <text x="834" y="88" text-anchor="middle" font-size="11" fill="var(--text)">闭环周期 T<tspan dy="2.5" font-size="8.5">cycle</tspan><tspan dy="-2.5"> = TTFT + T</tspan><tspan dy="2.5" font-size="8.5">decode</tspan><tspan dy="-2.5"> + T</tspan><tspan dy="2.5" font-size="8.5">think</tspan></text>
+        <rect x="742" y="100" width="184" height="80" rx="8" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1"/>
+        <text x="834" y="119" text-anchor="middle" font-size="10.8" fill="var(--text)">① 吞吐边界：λ<tspan dy="2.5" font-size="8.2">cluster</tspan><tspan dy="-2.5"> · T</tspan><tspan dy="2.5" font-size="8.2">cycle</tspan></text>
+        <text x="834" y="142" text-anchor="middle" font-size="10.8" fill="var(--text)">② D 显存边界：M<tspan dy="2.5" font-size="8.2">D,KV</tspan><tspan dy="-2.5"> / (L · s</tspan><tspan dy="2.5" font-size="8.2">KV</tspan><tspan dy="-2.5"> · η</tspan><tspan dy="2.5" font-size="8.2">D</tspan><tspan dy="-2.5">)</tspan></text>
+        <text x="834" y="165" text-anchor="middle" font-size="10.8" fill="var(--text)">③ P 命中工作集边界：C(h<tspan dy="2.5" font-size="8.2">target</tspan><tspan dy="-2.5">)</tspan></text>
+        <text x="834" y="206" text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">取三者最小 → C<tspan dy="2.5" font-size="9">max</tspan></text>
+      </g>
+
+      <!-- 第 4 步：Bottom KV Cache Pool & Feedback Loop -->
+      <g class="diag-node" data-step="s4">
+        <rect class="card-bg" x="232" y="278" width="708" height="90" rx="12" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.8"/>
+        <rect x="232" y="278" width="708" height="24" rx="12" fill="var(--amber-soft)"/>
+        <text x="586" y="294" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--amber)">4 · 三层 KV Cache 池容量与 HBM 池化作用路径（W(C) ≈ C · ISL · sKV）</text>
+
+        <rect x="248" y="311" width="206" height="46" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+        <text x="351" y="330" text-anchor="middle" font-size="11.2" font-weight="700" fill="var(--accent)">Prefill HBM 池</text>
+        <text x="351" y="347" text-anchor="middle" font-size="10.5" fill="var(--text)">本地 L0 + 跨 P 对端命中（Peer-L1）</text>
+
+        <rect x="480" y="311" width="212" height="46" rx="8" fill="var(--purple-soft)" stroke="var(--purple)" stroke-width="1.2"/>
+        <text x="586" y="330" text-anchor="middle" font-size="11.2" font-weight="700" fill="var(--purple)">Decode HBM 池</text>
+        <text x="586" y="347" text-anchor="middle" font-size="10.5" fill="var(--text)">活跃解码 KV + 闲置历史块借读</text>
+
+        <rect x="718" y="311" width="206" height="46" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.2"/>
+        <text x="821" y="330" text-anchor="middle" font-size="11.2" font-weight="700" fill="var(--green)">共享 L2 DRAM 池</text>
+        <text x="821" y="347" text-anchor="middle" font-size="10.5" fill="var(--text)">Exclusive 去重，释放镜像冗余</text>
+
+        <path d="M454 334 L479 334" stroke="var(--purple)" stroke-width="1.5" marker-end="url(#arrPurple)"/>
+        <path d="M692 334 L717 334" stroke="var(--green)" stroke-width="1.5" marker-end="url(#arrGreen)"/>
+      </g>
+
+      <!-- Forward Arrows -->
+      <path d="M186 102 L212 102 L212 76 L230 76" fill="none" stroke="var(--purple)" stroke-width="2" marker-end="url(#arrPurple)"/>
+      <path d="M186 188 L230 188" fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrBlue)"/>
+      <path d="M450 76 L474 76 L474 114 L496 114" fill="none" stroke="var(--purple)" stroke-width="2" marker-end="url(#arrPurple)"/>
+      <path d="M450 194 L474 194 L474 156 L496 156" fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrBlue)"/>
+      <path d="M682 135 L726 135" fill="none" stroke="var(--green)" stroke-width="2.2" marker-end="url(#arrGreen)"/>
+
+      <!-- Feedback Arrow: 第 3 步 -> 第 4 步 (C -> W(C)) -->
+      <path class="flow" d="M834 228 L834 276" fill="none" stroke="var(--amber)" stroke-width="2.2" marker-end="url(#arrAmber)"/>
+      <text x="844" y="258" font-size="10.5" font-weight="700" fill="var(--amber)">代入并发 C</text>
+
+      <!-- Feedback Arrow: 第 4 步 -> 第 1B 步 (Hit Rate & Service Time Iteration) -->
+      <path class="flow" d="M232 328 L103 328 L103 256 L216 256 L216 218 L230 218" fill="none" stroke="var(--amber)" stroke-width="2.2" marker-end="url(#arrAmber)"/>
+      <rect x="30" y="302" width="186" height="44" rx="7" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.2"/>
+      <text x="123" y="320" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--amber)">2–3 轮不动点迭代闭环</text>
+      <text x="123" y="336" text-anchor="middle" font-size="10" fill="var(--muted)">压低 h<tspan dy="2" font-size="7.5">ext</tspan><tspan dy="-2">、缩短 S</tspan><tspan dy="2" font-size="7.5">P</tspan><tspan dy="-2">、放大 λ</tspan><tspan dy="2" font-size="7.5">P</tspan></text>
+    </svg>
+    <div class="diag-bar" id="diagBar">
+      <div class="diag-bar-text" id="diagText"><strong>第一步（单实例离线标定）：</strong>将 TPOT ≤ 12.5 ms 和 TTFT ≤ 5 s 转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。</div>
+      <a class="btn active" id="diagJump" href="#ch1">前往对应章节 ↓</a>
+    </div>
+  </section>
 
   <section class="panel">
     <div class="panel-head">
@@ -230,11 +371,6 @@
   "goal": {
     "title": "建模目标与输入边界",
     "summary": "在给定已完成算子优化的典型长上下文混合注意力 MoE 模型与严格 SLO（TTFT ≤ 5 s、单用户 TPS ≥ 80 tok/s，即 TPOT ≤ 12.5 ms）条件下，面向多轮长上下文基准数据集开展 KV Cache 池容量与最优 PD 配比建模。",
-    "highlights": [
-      "以模型 KV 存储结构、分层缓存容量及多轮请求长度分布为输入，确定 KV Cache 池的容量边界。",
-      "通过单实例离线标定，分别建立 Decode 侧并发与 TPOT 曲线、Prefill 侧请求负载与 TTFT 曲线。",
-      "在统一 SLO 约束下求解 PD 实例配比与卡数配比，使用 56 卡 3P1D 实测工作点验算，并区分均值与尾延迟口径。"
-    ],
     "baselineTable": {
       "title": "典型模型与 56 卡 3P1D 基线输入参数总表",
       "headers": [
@@ -952,106 +1088,125 @@
         }
       ],
       "table": {
-        "title": "56 卡 KV Cache 分层容量账本与 HBM 池化收益",
+        "title": "56 卡 KV Cache 分层容量账本（实机实测）与 HBM 池化收益（反事实回放估算）",
         "headers": [
           "资源层或收益项",
           "容量或命中率",
+          "数据属性",
           "稳态观测与建模说明"
         ],
         "rows": [
           [
             "活跃工作集 W(420)",
             "≈ 2.05–2.10 TiB",
+            "56 卡实机实测",
             "420 × 4.89 GiB"
           ],
           [
             "3P HBM 容量上限",
             "730.07 GiB",
+            "56 卡实机实测",
             "覆盖约 35% 工作集，单 P 约驻留 48 会话，纯负载均衡本地命中率仅 5.84%"
           ],
           [
             "8D HBM 容量上限",
             "1,843.11 GiB",
+            "56 卡实机实测",
             "活跃解码仅需 146.8 × 4.89 ≈ 718 GiB"
           ],
           [
             "仅存于 D 的历史块 D_only",
             "1,169.7–1,187.2 GiB",
+            "56 卡实机实测",
             "解码侧历史 KV Cache 驻留量"
           ],
           [
             "零干扰空闲块 D_only_idle",
             "296.9–306.9 GiB",
+            "56 卡实机实测",
             "包含于 D_only，可优先用于跨节点复用"
           ],
           [
             "共享 L2 DRAM 容量上限",
             "7,760.00 GiB（7.58 TiB）",
+            "56 卡实机实测",
             "共享缓存池物理容量"
           ],
           [
             "L2 DRAM 无去重稳态占用",
             "6,900.80 GiB（88.93%）",
+            "56 卡实机实测",
             "包含与 HBM 重复驻留的缓存块"
           ],
           [
             "HBM ∩ DRAM 镜像冗余",
             "1,560.12–1,755.79 GiB",
+            "56 卡实机实测",
             "HBM 与 DRAM 重复驻留的缓存块容量"
           ],
           [
             "稳态全集群镜像冗余",
             "1.70–1.77 TiB",
+            "56 卡实机实测",
             "占已用 DRAM 的 24.6%–25.7%"
           ],
           [
             "稳态 DRAM 淘汰量",
             "4.01–4.27 TiB",
+            "56 卡实机实测",
             "稳态 15 分钟内累计淘汰，对应最大系统命中损耗 -0.51% 至 -0.54%"
           ],
           [
             "HBM 总命中率（LB）",
             "5.84% → 58.67%",
+            "反事实回放估算（56 卡端到端实机待测）",
             "全集群 HBM 池化与 Exclusive 策略下的负载均衡路由结果"
           ],
           [
             "HBM 总命中率（亲和）",
             "18.33% → 61.55%",
+            "反事实回放估算（56 卡端到端实机待测）",
             "全集群 HBM 池化与 Exclusive 策略下的亲和路由结果"
           ],
           [
             "Peer-L1 命中贡献",
             "+15.31%（LB）/ +2.18%（亲和）",
+            "反事实回放估算（56 卡端到端实机待测）",
             "来自其他预填充资源单元的 HBM 缓存复用"
           ],
           [
             "Decode KV 复用贡献",
             "+37.52%（LB）/ +41.05%（亲和）",
+            "反事实回放估算（56 卡端到端实机待测）",
             "亲和路由下 94% 以上命中 D-idle"
           ],
           [
             "L2 远端读流量降幅",
             "56%–60%",
+            "反事实回放估算（56 卡端到端实机待测）",
             "由跨节点 HBM 命中替代部分 L2 回源读取"
           ],
           [
             "Exclusive 可释放镜像冗余 DRAM",
             "1.70–1.77 TiB",
+            "反事实回放估算（56 卡端到端实机待测）",
             "减少跨层重复驻留后可释放的物理空间"
           ],
           [
             "等效可用容量",
             "6.9 TiB → 8.6 TiB",
+            "反事实回放估算（56 卡端到端实机待测）",
             "维持现有资源配额时的等效容量收益"
           ],
           [
             "L2 配额压降空间",
             "25%–50%",
+            "反事实回放估算（56 卡端到端实机待测）",
             "以降低 L2 资源配额为目标时的容量收益估计"
           ]
         ]
       },
-      "note": "容量账本保留各项原始统计口径。活跃工作集区间与单会话容量乘积、解码侧活跃占用与历史块容量、镜像冗余的不同统计范围均需在统一采样窗口下进一步核对，不宜直接相加或互相换算。等效可用容量扩展与 L2 配额压降为两种资源配置方式，收益不重复计入。"
+      "note": "口径说明：表中前 10 项（物理容量上限、占用分布、HBM ∩ DRAM 镜像冗余与 DRAM 淘汰量）均为 56 卡 3P1D 无池化基线的实机实测值；后 8 项 HBM 池化与 Exclusive 收益目前尚未在 56 卡 3P1D 上拉起端到端实机压测，系基于上述 1 秒级实测全量块状态做的精确反事实回放估算（端到端实机 HBM 池化结果见 09 看板中的 32 卡与 64 卡实测）。等效可用容量扩展与 L2 配额压降为两种资源配置方式，收益不重复计入。"
     },
     {
       "id": "ch5",
@@ -1351,8 +1506,10 @@
       html += '<tr>';
       row.forEach(function(cell) {
         var str = String(cell == null ? "" : cell);
-        if (str.indexOf("待补充") !== -1) {
+        if (str.indexOf("待补充") !== -1 || str.indexOf("反事实回放估算") !== -1) {
           html += '<td><span class="badge-todo">' + escMath(str) + '</span></td>';
+        } else if (str === "56 卡实机实测") {
+          html += '<td><span class="badge-meas">' + escMath(str) + '</span></td>';
         } else {
           html += '<td>' + escMath(str) + '</td>';
         }
@@ -1367,10 +1524,7 @@
   var g = MODEL_DOC.goal;
   document.getElementById("goalBanner").innerHTML =
     '<h2>' + escMath(g.title) + '</h2>' +
-    '<p>' + escMath(g.summary) + '</p>' +
-    '<div class="goal-pills">' +
-    (g.highlights || []).map(function(h) { return '<span class="goal-pill">' + escMath(h) + '</span>'; }).join("") +
-    '</div>';
+    '<p>' + escMath(g.summary) + '</p>';
 
   // Render Baseline Table
   document.getElementById("baselinePanel").innerHTML =
@@ -1416,6 +1570,49 @@
     '<div class="demand-box">' + escMath(mp.demand) + '</div>' +
     renderTable({ title: "", headers: mp.headers, rows: mp.rows });
 
+  // Interactive Architecture Diagram
+  var DIAG_STEPS = {
+    s1: {
+      html: '<strong>第一步（单实例离线标定）：</strong>将 TPOT ≤ 12.5 ms 和 TTFT ≤ 5 s 两条业务红线转化为单 D 单元速率 λ<sub>D</sub> 与单 P 实例安全速率 λ<sub>P</sub>。',
+      href: '#ch1'
+    },
+    s2: {
+      html: '<strong>第二步（最优 PD 配比求解）：</strong>令 N<sub>P</sub> · λ<sub>P</sub> = N<sub>D</sub> · λ<sub>D</sub>，在总卡数预算内求解两侧同时满载的推荐配比 G<sub>P</sub> : G<sub>D</sub> 与集群短板速率 λ<sub>cluster</sub>。',
+      href: '#ch2'
+    },
+    s3: {
+      html: '<strong>第三步（Little\'s Law 并发上限）：</strong>结合闭环周期 T<sub>cycle</sub>，对「吞吐×周期 / D 活跃显存 / P 命中工作集」三道边界取小，求得最大并发会话数 C<sub>max</sub>。',
+      href: '#ch3'
+    },
+    s4: {
+      html: '<strong>第四步（三层 KV 池与 HBM 池化闭环）：</strong>将 C 代入活跃工作集 W(C) 评估三层驻留与命中率，通过 2–3 轮不动点迭代收敛，并量化 HBM 池化压低 h<sub>ext</sub>、释放 L2 镜像 DRAM 的收益。',
+      href: '#ch4'
+    }
+  };
+  function selectDiagStep(step) {
+    var info = DIAG_STEPS[step];
+    if (!info) return;
+    document.querySelectorAll("#diagPills .pill-btn").forEach(function(b) {
+      b.classList.toggle("active", b.dataset.step === step);
+    });
+    document.querySelectorAll("#archSvg .diag-node").forEach(function(g) {
+      g.classList.toggle("active", g.dataset.step === step);
+    });
+    document.getElementById("diagText").innerHTML = info.html;
+    document.getElementById("diagJump").setAttribute("href", info.href);
+  }
+  document.querySelectorAll("#diagPills .pill-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() { selectDiagStep(btn.dataset.step); });
+  });
+  document.querySelectorAll("#archSvg .diag-node").forEach(function(node) {
+    node.addEventListener("click", function() {
+      var st = node.getAttribute("data-step");
+      selectDiagStep(st);
+      var target = DIAG_STEPS[st] && document.querySelector(DIAG_STEPS[st].href);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
   // Interactive Simulator
   var PRESETS = [
     {
@@ -1427,10 +1624,10 @@
     },
     {
       id: "p56_pool",
-      label: "56 卡 3P1D + 全集群 HBM 池化（Exclusive）",
+      label: "56 卡 3P1D + HBM 池化（反事实估算）",
       ttft: 5.0, tps: 80, cards: 56, isl: 126, osl: 961, think: 16.4, mode: "full",
       sKvKiB: 40.47, gp: 8, gd: 4, mPKv: 243.36, mDKv: 230.39, mL2: 5820,
-      note: "开启 P↔P Peer-L1（+15.31%）与 Decode 闲置 KV 复用（+37.52%，其中 94.4% 命中空闲块）后，全集群 HBM 总命中率可达 58.67%（亲和组 61.55%），L2 远端读流量降低 56%–60%，Exclusive 排他策略释放 1.70–1.77 TiB 镜像冗余 DRAM。"
+      note: "说明：56 卡 3P1D 尚未实机拉起 HBM 池化压测，以下收益基于 56 卡无池化基线的 1 秒级实测全量块状态进行反事实回放估算（端到端实机验证见 09 看板 32 卡 / 64 卡实测）。开启 P↔P Peer-L1（+15.31%）与 Decode 闲置 KV 复用（+37.52%，94.4% 命中空闲块）后，全集群 HBM 总命中率可达 58.67%（亲和组 61.55%），L2 远端读流量降低 56%–60%，Exclusive 排他策略释放 1.70–1.77 TiB 镜像冗余 DRAM。"
     },
     {
       id: "p64_steady",
