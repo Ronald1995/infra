@@ -587,18 +587,18 @@
       "id": "ch1",
       "title": "第一章：单实例离线标定（Decode 与 Prefill 两条基础曲线）",
       "demand": "本章建模诉求：在固定模型、并行拓扑及请求长度分布的条件下，分别确定单个 Decode DP 单元与单个 Prefill 实例在 SLO 边界内可持续支撑的请求吞吐 λ_D 和 λ_P，为 KV Cache 容量规划及 PD 配比求解提供基础参数。",
-      "intro": "Decode 侧以单个 4 卡 DP 单元为标定对象，分析运行并发、上下文长度、KV HBM 容量与 TPOT 的关系。Prefill 侧以单个 8 卡实例为标定对象，分析缓存命中结构、计算耗时、KV 加载与传输耗时以及排队等待对 TTFT 的影响。现有 420 并发实测数据用于单点验算，完整曲线及其参数仍需离线标定。",
+      "intro": "Decode 侧以单个 4 卡 DP 单元为标定对象，分析并发请求数、上下文长度、KV HBM 容量与 TPOT 的关系。Prefill 侧以单个 8 卡实例为标定对象，分析缓存命中结构、计算耗时、KV 加载与传输耗时以及排队等待对 TTFT 的影响。现有 420 并发实测数据用于单点验算，完整曲线及其参数仍需离线标定。",
       "blocks": [
         {
-          "subtitle": "Decode 基础曲线：运行并发与单 token 生成时间",
+          "subtitle": "Decode 基础曲线：并发请求数与单 token 生成时间",
           "formula": "T_TPOT(B_D, L̄) = T_step(B_D, L̄) / α ≈ T_0(L̄) + k_D(L̄) · B_D",
-          "desc": "B_D 为单个 DP 单元的运行并发，T_step 为单步执行时间，α 为每步有效输出 token 数的折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发增加带来的边际时间开销。固定上下文长度并扫描运行并发，在目标工作区间内拟合曲线。",
+          "desc": "B_D 为单个 DP 单元的并发请求数，T_step 为单步执行时间，α 为考虑投机解码的输出 token 折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发请求数增加带来的边际时间开销。上述近似公式假设在给定上下文长度下，单步执行时间与 Batch size 呈线性相关，具体关系应以离线实测标定曲线为准。固定上下文长度并扫描并发请求数，在目标工作区间内拟合曲线。",
           "latex": "T_{\\mathrm{TPOT}}(B_D, \\bar{L}) = \\frac{T_{\\mathrm{step}}(B_D, \\bar{L})}{\\alpha} \\approx T_0(\\bar{L}) + k_D(\\bar{L}) \\cdot B_D"
         },
         {
           "subtitle": "Decode 并发上限：TPOT 与 KV HBM 双重约束",
           "formula": "B_{D,SLO} = max{B_D | T_TPOT(B_D, L̄) ≤ 12.5 ms}；B_D^max = min(B_{D,SLO}, ⌊M_{D,KV} / (L̄ · s_KV)⌋)",
-          "desc": "B_{D,SLO} 为满足 TPOT 约束的最大运行并发。容量项使用 D 侧单 token KV 占用，按平均上下文长度估算单个 DP 单元可容纳的请求数。实际可用并发取时延上限与容量上限中的较小值。",
+          "desc": "B_{D,SLO} 为满足 TPOT 约束的最大并发请求数。容量项使用 D 侧单 token KV 占用，按平均上下文长度估算单个 DP 单元可容纳的请求数。实际可用并发请求数取时延上限与容量上限中的较小值。",
           "latex": "B_{D,\\mathrm{SLO}} = \\max\\left\\{B_D \\;\\middle|\\; T_{\\mathrm{TPOT}}(B_D, \\bar{L}) \\le 12.5\\text{ ms}\\right\\}, \\qquad B_D^{\\max} = \\min\\!\\left(B_{D,\\mathrm{SLO}},\\; \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}}} \\right\\rfloor\\right)"
         },
         {
@@ -634,7 +634,7 @@
         {
           "subtitle": "56 卡基线单点验算",
           "formula": "λ_D ≈ 1.63 req/s；Θ_D ≈ 1,565.5 tok/s；⌊230.39 / 4.89⌋ ≈ 47 并发/DP；d_running ≈ 18.35 req/DP；λ_P ≈ 4.34 req/s；TTFT Avg ≈ 4.59 s",
-          "desc": "按 8 个 D 侧 DP 单元和 3 个 P 实例分摊集群实测吞吐。单 DP 的 KV 容量上限约为 47 并发，受 TPOT 约束的稳态运行并发均值约为 18.35 req/DP。稳态运行并发均值与容量上限采用不同口径，前者仍需结合并发扫描确定其与 SLO 边界的关系。",
+          "desc": "按 8 个 D 侧 DP 单元和 3 个 P 实例分摊集群实测吞吐。单 DP 的 KV 容量最多可支持约 47 个并发请求，受 TPOT 约束的稳态并发请求数均值约为 18.35 req/DP。稳态并发请求数均值与容量上限采用不同口径，前者仍需结合并发请求数扫描确定其与 SLO 边界的关系。",
           "latex": "\\lambda_D \\approx 1.63\\text{ req/s}, \\quad \\Theta_D \\approx 1{,}565.5\\text{ tok/s}, \\quad \\left\\lfloor\\frac{230.39}{4.89}\\right\\rfloor \\approx 47\\text{ req/DP}, \\quad d_{\\mathrm{running}} \\approx 18.35\\text{ req/DP} \\\\[4pt] \\lambda_P \\approx 4.34\\text{ req/s}, \\qquad \\mathrm{TTFT\\ Avg} \\approx 4.59\\text{ s}"
         }
       ],
@@ -678,7 +678,7 @@
           ],
           [
             "Decode",
-            "稳态运行并发均值",
+            "稳态并发请求数均值",
             "d_running",
             "≈ 18.35 req/DP",
             "受 TPOT 约束的实测工作点"
@@ -699,10 +699,10 @@
           ],
           [
             "Decode",
-            "每步有效输出折算系数",
+            "考虑投机解码的输出 token 折算系数",
             "α",
             "待补充（离线标定项）",
-            "结合执行步数与有效输出统计标定"
+            "根据投机解码的执行步数与有效输出 token 总数标定"
           ],
           [
             "Prefill",
@@ -769,7 +769,7 @@
           ]
         ]
       },
-      "note": "现有实测数据能够提供单实例吞吐及 KV 容量的工作点验算。单点数据不足以确定完整曲线、SLO 边界及各层缓存的最优容量。后续需在固定模型与负载条件下分别扫描 Decode 运行并发、Prefill 请求到达率及分层缓存容量，并保持命中率统计口径一致。"
+      "note": "现有实测数据能够提供单实例吞吐及 KV 容量的工作点验算。单点数据不足以确定完整曲线、SLO 边界及各层缓存的最优容量。后续需在固定模型与负载条件下分别扫描 Decode 并发请求数、Prefill 请求到达率及分层缓存容量，并保持命中率统计口径一致。"
     },
     {
       "id": "ch2",
@@ -816,7 +816,7 @@
         {
           "subtitle": "均值 SLO 与尾延迟约束",
           "formula": "TTFT Avg 4,590.97 ms ≤ 5 s；TPS Avg 90.22 tok/s/user ≥ 80 tok/s；ITL Avg 11.75 ms ≤ 12.5 ms；ITL P90 14.15 ms > 12.5 ms；ITL P99 19.98 ms > 12.5 ms",
-          "desc": "现有配置的平均 TTFT 和平均单用户 TPS 满足目标。若将 ITL P90 或 P99 ≤ 12.5 ms 作为严格验收条件，需适当提高 D 侧卡数占比或降低单 DP 运行并发，并重新标定 λ_D。ITL 与 TPOT 的统计粒度存在差异，严格验收时需统一指标定义。",
+          "desc": "现有配置的平均 TTFT 和平均单用户 TPS 满足目标。若将 ITL P90 或 P99 ≤ 12.5 ms 作为严格验收条件，需适当提高 D 侧卡数占比或降低单 DP 的并发请求数，并重新标定 λ_D。ITL 与 TPOT 的统计粒度存在差异，严格验收时需统一指标定义。",
           "latex": "\\mathrm{TTFT\\ Avg} = 4{,}590.97\\text{ ms} \\le 5\\text{ s}, \\quad \\mathrm{TPS\\ Avg} = 90.22\\text{ tok/s/user} \\ge 80\\text{ tok/s} \\\\[4pt] \\mathrm{ITL\\ Avg} = 11.75\\text{ ms} \\le 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P90} = 14.15\\text{ ms} > 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P99} = 19.98\\text{ ms} > 12.5\\text{ ms}"
         },
         {
@@ -1242,7 +1242,7 @@
         {
           "subtitle": "活跃解码并发校核",
           "formula": "N_D,active = λ_cluster · T̄_decode = 8.85 × 10.80 ≈ 95.6",
-          "desc": "理论活跃解码请求数为 95.6，实测均值为 102.9。两者存在差异，需结合调度器对运行中请求的统计范围、解码阶段边界及采样窗口进行核对。配比分析保留实测运行并发作为延迟工作点。",
+          "desc": "理论活跃解码请求数为 95.6，实测均值为 102.9。两者存在差异，需结合调度器对运行中请求的统计范围、解码阶段边界及采样窗口进行核对。配比分析保留实测并发请求数作为延迟工作点。",
           "latex": "N_{D,\\mathrm{active}} = \\lambda_{\\mathrm{cluster}} \\cdot \\bar{T}_{\\mathrm{decode}} = 8.85 \\times 10.80 \\approx 95.6"
         },
         {
@@ -1415,8 +1415,8 @@
         "按上下文长度分组扫描每 DP 解码并发，记录迭代耗时及 ITL 的 Avg、P50、P90、P99，拟合各负载区间的斜率并识别非线性区间。"
       ],
       [
-        "MTP 平均接受长度 α",
-        "每次解码迭代平均接受的 Token 数，用于将迭代吞吐折算为有效输出吞吐",
+        "考虑投机解码的输出 token 折算系数 α",
+        "根据投机解码中每次解码迭代的平均有效输出 token 数标定，用于将迭代吞吐折算为有效输出吞吐",
         "待补充",
         "固定推理配置，按输入长度、输出长度、请求类型和解码并发分组，采集每轮接受长度及其分布，计算工作负载加权平均接受长度。"
       ],
@@ -1592,7 +1592,7 @@
         '</div>' +
         '<div class="tpot-svg-wrap" id="tpotSvgWrap"><svg class="tpot-svg" id="tpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="tpotTip"></div></div>' +
         '<div class="tpot-legend" id="tpotLegend"></div>' +
-        '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 运行并发 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。因在途上下文随时间小幅波动（151K–178K tokens），定长分组离线扫参仍可进一步细化不同 L 下的斜率变化。</div>' +
+        '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 并发请求数 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。因在途上下文随时间小幅波动（151K–178K tokens），定长分组离线扫参仍可进一步细化不同 L 下的斜率变化。</div>' +
       '</div>';
     }
     if (ch.table) inner += renderTable(ch.table);
