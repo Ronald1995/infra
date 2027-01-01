@@ -175,6 +175,29 @@
   .tpot-legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
   .tpot-legend i.band { width: 12px; height: 10px; border-radius: 2px; opacity: 0.25; }
   .tpot-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
+  .src-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .src-tab { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); padding: 6px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 6px; }
+  .src-tab:hover { border-color: var(--accent); color: var(--accent); }
+  .src-tab.active { border-color: var(--accent); background: var(--accent); color: #ffffff; }
+  .src-tab .tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+  .src-tab.active .tag { background: rgba(255,255,255,.22); color: #ffffff; }
+  .src-pane { display: none; }
+  .src-pane.active { display: block; }
+  .alpha-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  details.calib-sop { margin: 12px 0 16px; background: var(--surface-2); border: 1px solid var(--border); border-left: 3.5px solid var(--cyan); border-radius: 10px; overflow: hidden; }
+  details.calib-sop > summary { list-style: none; cursor: pointer; padding: 10px 14px; font-size: 13px; font-weight: 700; color: var(--cyan); display: flex; justify-content: space-between; align-items: center; gap: 8px; user-select: none; }
+  details.calib-sop > summary::-webkit-details-marker { display: none; }
+  details.calib-sop > summary::after { content: "展开 ▾"; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border); padding: 2px 9px; border-radius: 999px; }
+  details.calib-sop[open] > summary::after { content: "收起 ▴"; }
+  details.calib-sop > summary:hover { background: var(--cyan-soft); }
+  .sop-body { padding: 12px 15px 14px; border-top: 1px solid var(--border); background: var(--surface); }
+  .sop-summary { margin: 0 0 10px; font-size: 12.8px; color: var(--text); line-height: 1.6; }
+  .sop-step { border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; margin-bottom: 9px; background: var(--surface-2); }
+  .sop-step:last-child { margin-bottom: 0; }
+  .sop-step-head { font-size: 12.8px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+  .sop-kv { font-size: 12.2px; line-height: 1.58; color: var(--text); margin: 3px 0; }
+  .sop-kv strong { color: var(--muted); font-weight: 700; }
+  .badge-part { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--cyan-soft); color: var(--cyan); white-space: nowrap; }
   .badge-meas { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green); white-space: nowrap; }
 </style>
 </head>
@@ -328,7 +351,7 @@
   <section class="panel">
     <div class="panel-head">
       <h2>交互式容量与 PD 配比求解器</h2>
-      <span style="font-size:12px;color:var(--muted)">基于 56 卡 3P1D 与 64 卡稳态实测工作点校准，缺失离线斜率项按参考假设估算</span>
+      <span style="font-size:12px;color:var(--muted)">结合 56 卡 3P1D / 64 卡稳态工作点与离线定长正交标定参数（T<sub>step</sub>、C<sub>P</sub>、BW<sub>P→D</sub>、C<sub>s</sub><sup>2</sup>）协同校准</span>
     </div>
     <div class="preset-bar" id="presetBar"></div>
     <div class="sub-toggle" id="caseToggle">
@@ -637,7 +660,7 @@
             },
             {
               "sym": "α",
-              "meaning": "投机解码折算系数 α = 1 + 平均被接受草稿 token 数，单位为 token/step。已包含每步目标模型保底输出的 1 个 token，取值范围为 [1, 1 + K]，与推理引擎 mean_acceptance_length 口径一致，无需重复加 1。56 卡 MTP=3 基线实测约为 2.3 tok/step。"
+              "meaning": "投机解码折算系数 α = 1 + 平均被接受草稿 token 数，单位为 token/step。已包含每步目标模型保底输出的 1 个 token，取值范围为 [1, 1 + K]，与推理引擎 mean acceptance length 口径一致，无需重复加 1。56 卡 MTP=3 基线实测约为 2.3 tok/step。"
             },
             {
               "sym": "T_0(L̄)",
@@ -949,13 +972,13 @@
         }
       ],
       "table": {
-        "title": "单实例标定参数与基线工作点验算",
+        "title": "单实例离线标定参数与基线工作点对照",
         "headers": [
           "标定对象",
           "参数",
           "符号",
-          "基线值或标定状态",
-          "用途与口径"
+          "离线标定 / 实测值",
+          "状态与口径"
         ],
         "rows": [
           [
@@ -963,123 +986,109 @@
             "单 DP 卡数",
             "g_D",
             "4 卡/DP",
-            "单实例标定资源单位"
+            "4 机 32 卡 TP4×PP1×DP8×EP32"
           ],
           [
             "Decode",
-            "单 DP 请求吞吐",
-            "λ_D",
-            "1.63 req/s",
-            "集群实测吞吐按 DP 单元分摊"
+            "定长空载迭代耗时",
+            "T_{step,0}(L)",
+            "13.41 (16K) / 13.46 (64K) / 13.19 (128K) / 13.06 ms (256K)",
+            "已离线标定（与 α 无关）"
           ],
           [
             "Decode",
-            "单 DP 输出吞吐",
-            "Θ_D",
-            "1,565.5 tok/s",
-            "集群实测输出吞吐按 DP 单元分摊"
+            "定长并发斜率",
+            "k_{step}(L)",
+            "0.417 (16K) / 0.484 (64K) / 0.610 (128K) / 0.782 ms/(req·DP) (256K)",
+            "已离线标定（R² = 0.9965–0.9998）"
           ],
           [
             "Decode",
-            "单 DP KV 容量上限",
-            "B_{D,KV}",
-            "⌊230.39 / 4.89⌋ ≈ 47 并发/DP",
-            "平均上下文长度下的容量估算"
+            "256K KV 容量上限",
+            "B_{D,KV}(256K)",
+            "14.7 req/DP（实测 14.53 处 kv=90.8%）",
+            "已离线标定（先于计算 SLO 撞墙）"
           ],
           [
             "Decode",
-            "稳态并发请求数均值",
-            "d_running",
-            "≈ 18.35 req/DP",
-            "受 TPOT 约束的实测工作点"
+            "128K KV 容量上限",
+            "B_{D,KV}(128K)",
+            "27.5 req/DP（实测 22.95 处 kv=76.7%）",
+            "已离线标定"
           ],
           [
             "Decode",
-            "时间截距",
-            "T_0(L̄)",
-            "≈ 6.61 ms（1s 在途拟合，R²=0.925；定长扫参待补充）",
-            "由 25 分钟 1s 采样拟合得到空载截距"
-          ],
-          [
-            "Decode",
-            "并发时间斜率",
-            "k_D(L̄)",
-            "≈ 0.244 ms/(req·DP)（1s 拟合；定长扫参待补充）",
-            "均值拟合为 0.254 ms/(req·DP)"
-          ],
-          [
-            "Decode",
-            "考虑投机解码的输出 token 折算系数",
+            "投机解码折算系数",
             "α",
-            "≈ 2.3 tok/step（56 卡 MTP=3 基线实测；跨负载扫参待补充）",
-            "α = 1 + 平均被接受草稿 token 数（由 56 卡稳态步长间隔与 TPOT 实测校核，与 mean_acceptance_length 同口径）。"
+            "按部署设定值代入（56 卡基线折算 ≈ 2.19–2.30）",
+            "保持原生 MTP，不单独标定"
           ],
           [
             "Prefill",
             "单 P 实例卡数",
             "g_P",
             "8 卡/实例",
-            "单实例标定资源单位"
+            "TP4×PP2×DP1×EP4"
           ],
           [
             "Prefill",
-            "单 P 请求吞吐",
-            "λ_P",
-            "4.34 req/s",
-            "集群实测吞吐按 P 实例分摊"
+            "引擎固定调度开销",
+            "t_{sched,engine}",
+            "mean 0.291 s（p50 0.290 s，std 5.0 ms）",
+            "已离线标定（n=25，errs=0）"
           ],
           [
             "Prefill",
-            "平均首 token 延迟",
-            "TTFT̄",
-            "4.59 s",
-            "基线端到端均值验算"
+            "端到端固定派发开销",
+            "t_{sched,e2e}",
+            "p50 0.357 s（mean 0.382 s）",
+            "已离线标定（Proxy 净增约 +67 ms）"
           ],
           [
             "Prefill",
-            "安全利用率",
-            "ρ_P^max",
-            "≈ 0.55–0.70",
-            "初始建模区间，需结合排队曲线校准"
+            "纯计算有效吞吐",
+            "C_P(L_{miss})",
+            "单请求峰值 34.1K tok/s（128K）；并发 c=4 达 38.6K（64K）",
+            "已离线标定（二次拟合 R² = 0.9993）"
           ],
           [
             "Prefill",
-            "有效计算吞吐",
-            "C_P",
-            "待补充（离线标定项）",
-            "标定未命中 token 的计算耗时"
+            "共享 L2 DRAM 加载带宽",
+            "BW_{load}^{L2}",
+            "单机 9.4–16.8 GB/s（16K→262K）；跨机 24.5 GB/s（128K k=8）",
+            "L2 已标定；Peer-L1 与 Host DRAM 待补充"
           ],
           [
             "Prefill",
-            "外部 KV 有效加载带宽",
-            "BW_load",
-            "待补充（离线标定项）",
-            "标定外部缓存加载耗时"
-          ],
-          [
-            "Prefill",
-            "P 至 D 有效传输带宽",
+            "P→D 传输带宽",
             "BW_{P→D}",
-            "待补充（离线标定项）",
-            "标定跨实例 KV 传输耗时"
+            "39.02 GB/s（p50 线性拟合 R² = 0.9995）",
+            "已离线标定（16K→262K）"
           ],
           [
             "Prefill",
-            "调度开销",
-            "t_sched",
-            "待补充（离线标定项）",
-            "标定请求调度相关耗时"
+            "三态混合重叠特性",
+            "β_{load}",
+            "h=50%/80% 掩盖 81%–100%（β=0–0.19）；h=95% 暴露 0.98",
+            "已离线标定（128K 三态隔离实测）"
           ],
           [
             "Prefill",
-            "到达间隔与服务时间平方变异系数",
-            "(C_a², C_s²)",
-            "待补充（离线标定项）",
-            "估算排队等待时间及安全利用率"
+            "到达间隔平方变异系数",
+            "C_a²",
+            "1.284（56 卡 25 分钟压测实测）",
+            "56 卡线上实测（强突发）"
+          ],
+          [
+            "Prefill",
+            "纯服务时间变异系数",
+            "C_s²",
+            "0.413（200 条真实轨迹低队列留出回测）",
+            "已离线标定（MAPE 7.08% / WAPE 7.80%）"
           ]
         ]
       },
-      "note": "现有实测数据能够提供单实例吞吐及 KV 容量的工作点验算。单点数据不足以确定完整曲线、SLO 边界及各层缓存的最优容量。后续需在固定模型与负载条件下分别扫描 Decode 并发请求数、Prefill 请求到达率及分层缓存容量，并保持命中率统计口径一致。"
+      "note": "离线标定已分离单实例基础曲线与线上排队效应：在 200 条真实多轮留出集上，低队列纯服务时间变异系数 C_s² 为 0.413，显著低于 56 卡拥塞稳态 TTFT 变异系数 4.297，说明线上尾延迟波动主要由排队与集中回源引起。Peer-L1 与本地 Host DRAM 带宽仍待后续补测。"
     },
     {
       "id": "ch2",
@@ -2431,68 +2440,74 @@
     }
   ],
   "missingParams": {
-    "title": "待补充离线标定参数清单",
-    "demand": "本章建模诉求：明确当前基线已具备的实测工作点与尚需补充的离线扫参项，以便后续实现全参数闭合。",
+    "title": "离线标定完成度与待补充参数清单",
+    "demand": "本章建模诉求：区分已完成离线标定的参数、按业务设定代入的系数及仍需后续补测的缓存层级项，明确当前容量建模的闭合边界。",
     "headers": [
       "参数符号",
       "物理含义",
       "当前状态",
-      "推荐标定实验"
+      "实测结果或补测方案"
     ],
     "rows": [
       [
         "T_0(L̄)",
-        "平均驻留序列长度为 L̄ 时的解码基础迭代耗时",
-        "已有 1s 在途拟合（6.61 ms）；定长分组扫参待补充",
-        "固定模型、并行配置和解码策略，在低并发条件下扫描上下文长度，记录单次解码迭代耗时及 ITL 分布，拟合基础耗时随序列长度变化的曲线。"
+        "不同上下文长度下的解码空载迭代耗时",
+        "已离线标定",
+        "16K/64K/128K/256K 下原始单步耗时 T_{step,0} 为 13.06–13.46 ms（R² > 0.996），按设定 α 折算为 T_0。"
       ],
       [
         "k_D(L̄)",
-        "不同平均驻留序列长度下，解码迭代耗时随每 DP 活跃请求数变化的斜率",
-        "已有 1s 在途拟合（0.244 ms/(req·DP)）；定长分组扫参待补充",
-        "按上下文长度分组扫描每 DP 解码并发，记录迭代耗时及 ITL 的 Avg、P50、P90、P99，拟合各负载区间的斜率并识别非线性区间。"
+        "不同上下文长度下解码迭代耗时随并发的斜率",
+        "已离线标定",
+        "原始单步斜率 k_{step} 随上下文拉长由 0.417 升至 0.782 ms/(req·DP)，256K 在 B_D=14.5 处达 90.8% 显存占用。"
       ],
       [
-        "考虑投机解码的输出 token 折算系数 α",
-        "投机解码折算系数 α = 1 + 平均被接受草稿 token 数（已含目标模型保底的 1 个 token），用于将单步执行时间折算为单 token 生成时间，或将迭代吞吐折算为有效输出吞吐。",
-        "已有 56 卡 MTP=3 基线实测（≈ 2.3 tok/step）；跨负载与不同 K 值扫参待补充",
-        "固定推理配置，按输入长度、输出长度、请求类型和解码并发分组，采集每轮接受长度及其分布，计算工作负载加权平均接受长度。"
+        "α",
+        "投机解码折算系数（1 + 平均接受草稿数）",
+        "按部署设定值代入",
+        "不单独标定，可在上方 TPOT 标定面板切换 α 实时重算 B_{D,SLO}。56 卡线上基线与 128K–166K 标定步长比值约 2.19–2.30。"
       ],
       [
         "C_P",
-        "预填充侧有效计算能力，用于估算未命中 Token 对应的计算服务时间",
-        "待补充",
-        "控制缓存命中率并隔离外部回源，扫描未命中输入长度、批处理规模和预填充并发，采集纯计算耗时与有效 Token 吞吐。"
-      ],
-      [
-        "BW_load",
-        "KV Cache 加载有效带宽，区分 L2 DRAM 与 Peer-L1 HCCS/RDMA 读取路径",
-        "待补充",
-        "分别固定 L2 DRAM、Peer-L1 HCCS 和 Peer-L1 RDMA 读取路径，扫描缓存块大小、传输数据量、并发读取数及链路竞争程度，测量有效带宽与加载延迟分布。"
+        "预填充侧纯计算有效吞吐",
+        "已离线标定",
+        "4K→262K 零命中实测单请求峰值 34.1K tok/s（128K）、262K 回落至 32.2K；二次拟合 R² = 0.9993，c=4 并发达 38.6K tok/s。"
       ],
       [
         "BW_{P→D}",
-        "预填充侧向解码侧传输 KV Cache 的有效带宽",
-        "待补充",
-        "固定 P/D 拓扑和传输路径，扫描 KV Cache 传输量、并发传输数及收发节点组合，记录端到端传输耗时、有效带宽和通信计算重叠情况。"
+        "P 至 D 跨实例 KV 传输有效带宽",
+        "已离线标定",
+        "16K→262K c=1 的 p50 传输斜率拟合为 39.02 GB/s（R² = 0.9995），固定截距 0.366 s。"
       ],
       [
         "t_sched",
-        "请求调度、批次组织、跨阶段交接等环节的固定时间开销",
-        "待补充",
-        "在低负载及不同批处理规模下采集请求入队、调度、计算、传输和阶段交接时间戳，扣除可独立测量的计算与传输耗时，估计调度开销。"
+        "引擎调度与端到端派发固定开销",
+        "已离线标定",
+        "单引擎 t_{sched,engine} 均值 0.291 s（p50 0.290 s），经网关端到端 t_{sched,e2e} p50 为 0.357 s（净增约 +67 ms）。"
       ],
       [
         "(C_a², C_s²)",
-        "请求到达间隔与服务时间的平方变异系数，用于估算排队等待时间",
-        "待补充",
-        "在稳态与突发负载下分别采集请求到达间隔和服务时间序列，按缓存命中路径、请求长度及负载区间分组，计算平方变异系数并校核排队模型。"
+        "到达间隔与纯服务时间平方变异系数",
+        "已标定（C_a² 线上 / C_s² 离线）",
+        "56 卡线上到达 C_a² = 1.284；200 条留出集低队列纯服务 C_s² = 0.413，MAPE = 7.08%，WAPE = 7.80%。"
       ],
       [
-        "h(M_P, M_L2, C)",
-        "预填充侧 HBM 容量、共享 L2 容量和并发会话数共同决定的缓存命中率函数",
+        "BW_{load}^{L2}",
+        "共享 L2 DRAM 回源加载有效带宽",
+        "L2 已标定",
+        "单机 16K→262K 为 9.4–16.8 GB/s，跨机 128K k=1/8 达 24.35 / 24.52 GB/s；h=50%–80% 时异步预取掩盖 81%–100%。"
+      ],
+      [
+        "BW_{load}^{Peer-L1} / Host",
+        "对端 HBM（Peer-L1）与本地 Host DRAM 加载带宽",
         "待补充",
-        "固定请求访问序列，分别扫描预填充侧 HBM 配额、L2 配额和并发会话数，对比负载均衡、前缀归属路由、HBM 池化及 Exclusive 策略，记录分层命中率、镜像冗余、淘汰量和远端读流量。"
+        "本轮仅覆盖原生共享 L2 DRAM 路径；后续需单独隔离 Peer-L1 与本地 Host DRAM，扫描块大小及并发度获取饱和带宽。"
+      ],
+      [
+        "h(M_P, M_{L2}, C)",
+        "分层缓存容量与并发共同决定的命中率函数",
+        "待补充",
+        "固定多轮访问轨迹，扫参 P 侧 HBM 配额、L2 配额与并发会话数，量化均衡路由、前缀归属、HBM 池化及 Exclusive 下的命中与淘汰曲线。"
       ]
     ]
   }
@@ -2565,8 +2580,10 @@
         var str = String(cell == null ? "" : cell);
         if (str.indexOf("待补充") !== -1 || str.indexOf("反事实回放估算") !== -1) {
           html += '<td><span class="badge-todo">' + escMath(str) + '</span></td>';
-        } else if (str === "56 卡实机实测") {
+        } else if (str === "56 卡实机实测" || str === "已离线标定" || str.indexOf("已标定（C_a") === 0) {
           html += '<td><span class="badge-meas">' + escMath(str) + '</span></td>';
+        } else if (str === "L2 已标定" || str.indexOf("按部署设定值代入") !== -1) {
+          html += '<td><span class="badge-part">' + escMath(str) + '</span></td>';
         } else {
           html += '<td>' + escMath(str) + '</td>';
         }
@@ -2634,22 +2651,81 @@
     });
     if (ch.id === "ch1") {
       inner += '<div class="tpot-panel" id="tpotPanel">' +
-        '<div class="tpot-head"><h3>56 卡 3P1D 实测 1s 粒度 TPOT 标定曲线（n = 1,500 s）</h3><span style="font-size:11.5px;color:var(--muted)">平均在途上下文约 166K tokens · 25 分钟全量采样</span></div>' +
-        '<div class="tpot-kpis">' +
-          '<div class="tpot-kpi"><div class="lbl">空载截距 T<sub>0</sub></div><div class="val">6.61 ms</div><div class="sub">P50 线性拟合（均值拟合 6.63 ms）</div></div>' +
-          '<div class="tpot-kpi"><div class="lbl">并发斜率 k<sub>D</sub></div><div class="val">0.244 ms/(req·DP)</div><div class="sub">拟合优度 R<sup>2</sup> = 0.925（n = 1,500 s）</div></div>' +
-          '<div class="tpot-kpi"><div class="lbl">均值达标上限 B<sub>D,SLO</sub></div><div class="val">23.1 req/DP</div><div class="sub">TPOT ≤ 12.5 ms（单用户 TPS ≥ 80）</div></div>' +
-          '<div class="tpot-kpi"><div class="lbl">含 P90 抖动裕量建议</div><div class="val">19–21 req/DP</div><div class="sub">分桶 P90 ≤ 12.5 ms（P50 曲线交点 24.2）</div></div>' +
+        '<div class="src-tabs" id="tpotSourceTabs">' +
+          '<button type="button" class="src-tab active" data-tsrc="offline">离线标定曲线（定长正交扫描）<span class="tag">4 机 32 卡 · 零抢占</span></button>' +
+          '<button type="button" class="src-tab" data-tsrc="online">56 卡 3P1D 线上实测（25 min 1s 日志）<span class="tag">n = 1,500 s</span></button>' +
         '</div>' +
-        '<div class="tpot-tabs" id="tpotTabs">' +
-          '<button type="button" class="pill-btn active" data-tv="tpot">TPOT (ms) vs 单 DP 并发 B<sub>D</sub></button>' +
-          '<button type="button" class="pill-btn" data-tv="tps">单用户 TPS vs 单 DP 并发 B<sub>D</sub></button>' +
-          '<button type="button" class="pill-btn" data-tv="time">0–25 min 实测时序演进</button>' +
+        '<div class="src-pane active" id="tpotPaneOffline">' +
+          '<div class="tpot-head"><h3>Decode 定长正交扫描曲线（16K / 64K / 128K / 256K）</h3><span style="font-size:11.5px;color:var(--muted)">每条流唯一 512 tok 头部 · 零 KV 共享 · DP8 偏斜 0–1 req</span></div>' +
+          '<div class="alpha-bar" id="alphaTabs">' +
+            '<span><strong>MTP 折算系数 α 设定值：</strong></span>' +
+            '<button type="button" class="pill-btn active" data-alpha="2.2">α = 2.2（128K 基线折算）</button>' +
+            '<button type="button" class="pill-btn" data-alpha="2.3">α = 2.3（166K 基线折算）</button>' +
+            '<button type="button" class="pill-btn" data-alpha="2.0">α = 2.0</button>' +
+            '<button type="button" class="pill-btn" data-alpha="2.5">α = 2.5</button>' +
+            '<button type="button" class="pill-btn" data-alpha="1.0">α = 1.0（原始 T<sub>step</sub>）</button>' +
+          '</div>' +
+          '<div class="tpot-kpis" id="offTpotKpis"></div>' +
+          '<div class="tpot-svg-wrap" id="offTpotWrap"><svg class="tpot-svg" id="offTpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="offTpotTip"></div></div>' +
+          '<div class="tpot-legend" id="offTpotLegend"></div>' +
+          '<div id="offTpotTbl"></div>' +
+          '<div class="tpot-note">口径说明：合成重复语料下原生 MTP 草稿几乎全部被接受（单步耗时与实测有效 TPOT 比值约为 3.96–4.00），因此离线标定统一采集与 α 无关的原始单步耗时 T<sub>step</sub>(B<sub>D</sub>, L)（服务端 ITL 与客户端 SSE P50 偏差仅 0.001–0.02 ms）。切换上方 α 设定值即可直接按 TPOT = T<sub>step</sub> / α 求解各长度的 SLO 边界 B<sub>D,SLO</sub>，并与显存容量上限取小。</div>' +
         '</div>' +
-        '<div class="tpot-svg-wrap" id="tpotSvgWrap"><svg class="tpot-svg" id="tpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="tpotTip"></div></div>' +
-        '<div class="tpot-legend" id="tpotLegend"></div>' +
-        '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 并发请求数 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。因在途上下文随时间小幅波动（151K–178K tokens），定长分组离线扫参仍可进一步细化不同 L 下的斜率变化。</div>' +
+        '<div class="src-pane" id="tpotPaneOnline">' +
+          '<div class="tpot-head"><h3>56 卡 3P1D 实测 1s 粒度 TPOT 曲线（n = 1,500 s）</h3><span style="font-size:11.5px;color:var(--muted)">混跑在途上下文约 151K–178K tokens · 25 分钟全量采样</span></div>' +
+          '<div class="tpot-kpis">' +
+            '<div class="tpot-kpi"><div class="lbl">空载截距 T<sub>0</sub></div><div class="val">6.61 ms</div><div class="sub">P50 线性拟合（均值拟合 6.63 ms）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">并发斜率 k<sub>D</sub></div><div class="val">0.244 ms/(req·DP)</div><div class="sub">拟合优度 R<sup>2</sup> = 0.925（n = 1,500 s）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">均值达标上限 B<sub>D,SLO</sub></div><div class="val">23.1 req/DP</div><div class="sub">TPOT ≤ 12.5 ms（单用户 TPS ≥ 80）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">含 P90 抖动裕量建议</div><div class="val">19–21 req/DP</div><div class="sub">分桶 P90 ≤ 12.5 ms（P50 曲线交点 24.2）</div></div>' +
+          '</div>' +
+          '<div class="tpot-tabs" id="tpotTabs">' +
+            '<button type="button" class="pill-btn active" data-tv="tpot">TPOT (ms) vs 单 DP 并发 B<sub>D</sub></button>' +
+            '<button type="button" class="pill-btn" data-tv="tps">单用户 TPS vs 单 DP 并发 B<sub>D</sub></button>' +
+            '<button type="button" class="pill-btn" data-tv="time">0–25 min 实测时序演进</button>' +
+          '</div>' +
+          '<div class="tpot-svg-wrap" id="tpotSvgWrap"><svg class="tpot-svg" id="tpotSvg" viewBox="0 0 860 340" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="tpotTip"></div></div>' +
+          '<div class="tpot-legend" id="tpotLegend"></div>' +
+          '<div class="tpot-note">数据口径：取自 56 卡 3P1D 25 分钟压测的 1s 时间切片日志（共 1,500 个采样桶），单 DP 并发请求数 B<sub>D</sub> = 集群活跃解码并发 / 8，瞬时 TPOT = 1000 / Active Decode TPS Per User。线性拟合方程：P50 TPOT ≈ 6.61 + 0.244 · B<sub>D</sub> (ms)。该曲线用于与左侧「离线标定曲线」交叉核验线上等效 α（约为 2.19–2.30）。</div>' +
+        '</div>' +
       '</div>';
+      inner += renderSopDetails(SOP_DATA.decode);
+
+      inner += '<div class="tpot-panel" id="prefillPanel">' +
+        '<div class="src-tabs" id="pfSourceTabs">' +
+          '<button type="button" class="src-tab active" data-psrc="offline">离线标定曲线（单 P 隔离实测）<span class="tag">4K→262K · 纯 miss / L2 / P→D</span></button>' +
+          '<button type="button" class="src-tab" data-psrc="online">56 卡 3P1D 线上实测分段<span class="tag">25 min 稳态 · 3P 汇总</span></button>' +
+        '</div>' +
+        '<div class="src-pane active" id="pfPaneOffline">' +
+          '<div class="tpot-head"><h3>Prefill 分解标定与 200 条真实轨迹留出回测</h3><span style="font-size:11.5px;color:var(--muted)">8 卡 TP4×PP2 · 对齐 512 tok 超级块 · 关闭强制专家负载均衡</span></div>' +
+          '<div class="tpot-kpis">' +
+            '<div class="tpot-kpi"><div class="lbl">纯计算峰值 C<sub>P</sub></div><div class="val">34.1K tok/s</div><div class="sub">128K 单路峰值（c=4 并发达 38.6K）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">P→D 传输带宽 BW<sub>P→D</sub></div><div class="val">39.02 GB/s</div><div class="sub">p50 线性拟合 R<sup>2</sup> = 0.9995</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">共享 L2 DRAM 带宽</div><div class="val">16.8 / 24.5 GB/s</div><div class="sub">单机 262K / 跨机 128K（k=8）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">200 条留出集回测</div><div class="val">MAPE 7.08%</div><div class="sub">纯服务 C<sub>s</sub><sup>2</sup> = 0.413（WAPE 7.80%）</div></div>' +
+          '</div>' +
+          '<div class="tpot-tabs" id="pfChartTabs">' +
+            '<button type="button" class="pill-btn active" data-pv="cp">纯计算吞吐 C<sub>P</sub>(L<sub>miss</sub>)</button>' +
+            '<button type="button" class="pill-btn" data-pv="l2">共享 L2 DRAM 带宽 BW<sub>load</sub></button>' +
+            '<button type="button" class="pill-btn" data-pv="pd">P→D 传输时延线性拟合</button>' +
+          '</div>' +
+          '<div class="tpot-svg-wrap" id="pfSvgWrap"><svg class="tpot-svg" id="pfSvg" viewBox="0 0 860 310" xmlns="http://www.w3.org/2000/svg"></svg><div class="tpot-tip" id="pfTip"></div></div>' +
+          '<div class="tpot-legend" id="pfLegend"></div>' +
+          '<div id="pfOffTbl"></div>' +
+        '</div>' +
+        '<div class="src-pane" id="pfPaneOnline">' +
+          '<div class="tpot-head"><h3>56 卡 3P1D 线上实测 TTFT 分段与回源特征</h3><span style="font-size:11.5px;color:var(--muted)">混跑 420 并发 · 25 分钟全量汇总</span></div>' +
+          '<div class="tpot-kpis">' +
+            '<div class="tpot-kpi"><div class="lbl">平均排队等待 W<sub>q</sub></div><div class="val">2.732 s</div><div class="sub">3P 各机均值 1.74 / 4.04 / 2.40 s</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">平均 Prefill 计算</div><div class="val">1.325 s</div><div class="sub">P50 0.72 / P90 1.58 / P99 2.44 s</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">到达变异系数 C<sub>a</sub><sup>2</sup></div><div class="val">1.284</div><div class="sub">TTFT 总体 CV<sup>2</sup> = 4.297（含排队）</div></div>' +
+            '<div class="tpot-kpi"><div class="lbl">L2 回源有效带宽</div><div class="val">15.5 GB/s</div><div class="sub">稳态均值（瞬时波峰 91.4–98.7 GB/s）</div></div>' +
+          '</div>' +
+          '<div id="pfOnTbl"></div>' +
+          '<div class="tpot-note">对比结论：离线单请求低队列回测的纯服务 C<sub>s</sub><sup>2</sup> 仅为 0.413（均值 TTFT 0.654 s），而 56 卡 420 并发线上 TTFT 均值升至 4.591 s、总变异系数达 4.297，其中超过一半耗时来自 P 侧排队等待（2.732 s）及外部 L2 集中回源波峰。该对照直接印证了通过 HBM 池化与前缀亲和削减 h<sub>ext</sub>、压低排队方差的收益来源。</div>' +
+        '</div>' +
+      '</div>';
+      inner += renderSopDetails(SOP_DATA.prefill);
     }
     if (ch.table) inner += renderTable(ch.table);
     if (ch.note) inner += '<div class="ch-note">' + escMath(ch.note) + '</div>';
@@ -2663,6 +2739,371 @@
     '<h2>' + escMath(mp.title) + '</h2>' +
     '<div class="demand-box">' + escMath(mp.demand) + '</div>' +
     renderTable({ title: "", headers: mp.headers, rows: mp.rows });
+
+  var SOP_DATA = {"prefill":{"title":"Prefill（P）五步离线标定操作规程（展开查看环境固定、参数口径与验真方法）","summary":"先隔离计算、缓存加载与跨实例传输路径，分别测量各项服务时间，避免将资源竞争或流水线重叠误计入基础参数。再恢复真实调度与混合命中流量，标定重叠系数，使用独立的 200 条留出请求回测首 Token 时延。","envMatrix":{"headers":["配置项","纯计算阶段（A1）","L2 加载阶段（A2）","端到端联调阶段（B2/B3）"],"rows":[["模型与并行配置","典型长上下文混合注意力 MoE 模型，单 P 实例（8 卡 TP4×PP2）","同 A1，固定权重、计算精度与 KV Cache 数据类型","同 A1，接入固定配置的 D 实例，记录 P、D 实例数及并行配置"],["专家路由与推测解码","默认真实专家路由（关闭强制专家负载均衡），保持原生 MTP 配置","同 A1","同 A1，被动记录 MTP 接受长度 α，不单独标定"],["请求与调度","512 Token 对齐，4K→262K 扫参（1w+5r，262K 为 1w+3r），补测 c=2/4","512 Token 对齐，16K→262K（k=1×3）与 64K/128K（k=1→16）","真实多轮长上下文轨迹数据集，200 条按会话隔离留出集回测"],["本地 HBM 与其他缓存路径","清空历史前缀，按需预置本地 HBM 命中前缀，关闭其他缓存来源","清空目标前缀的本地 HBM 副本，关闭对端 HBM（Peer-L1）与本地 Host DRAM 回读","启用本地 HBM 前缀复用，关闭对端 HBM（Peer-L1）与本地 Host DRAM 回读"],["共享 L2 DRAM","关闭读写，确认无后台缓存迁移","预置目标前缀，仅开启读取，关闭测量窗口内的回写","开启目标读写策略，记录实际命中量、回写量及并发度"],["P→D 传输与计时边界","关闭 P→D 传输，采集引擎调度与设备计算时间","关闭 P→D 传输，独立采集 L2 读取至本地 HBM 可用的时间","开启 P→D 传输，采集请求入队至首 Token 返回的完整时间线"]]},"steps":[{"id":"P1","title":"固定运行环境，构造 512 Token 对齐的标定请求","goal":"统一请求长度、命中长度、缓存字节量与计时边界，保证不同阶段的测量结果可以组合。","setup":"记录模型权重版本、推理引擎提交号、设备与网络拓扑、计算精度、KV Cache 数据类型、缓存块大小、分块预填充上限、最大批量 Token 数、最大并发数及前缀复用策略。固定单 P 实例（8 卡 TP4×PP2），保持默认真实专家路由（关闭强制专家负载均衡）。从真实多轮长上下文轨迹数据集中按会话分组，先抽取 200 条请求作为留出集，同一会话不得跨标定集与留出集。标定集按 4K、8K、16K、32K、64K、96K、128K、262K Token 构造长度档，剔除超出模型上下文上限的档位。前缀命中比例取 0%、50%、80%、95%，命中长度向下对齐至 512 Token，合并重复档位。纯计算每档预热 1 次、正式采样 5 次（262K 采样 3 次），短输入调度开销预热 5 次、采样 25 次，固定随机种子并保存请求清单。","formula":"设 L 为输入 Token 数，H₁ 为本地 HBM 命中量，H₂ 为仅由共享 L2 DRAM 提供的命中量，U 为实际需要计算的 Token 数。L = 512 × floor(L_raw / 512)，H = 512 × floor(r × L / 512)，U = L − H₁ − H₂。各层 KV 字节量按实际缓存布局、有效驻留窗口及分片方式求和，B_KV = Σ层 Σ分片 B_实际有效缓存块。共享或重复存储的字节按对应传输路径的实际计数统计。","verify":"逐条核对分词结果、前缀内容、缓存块映射及实际命中计数，要求 H₁ + H₂ + U = L。若引擎要求重算末尾 Token，以实际计算量修正 U，并单独记录。确认各阶段模型与并行配置一致，非目标缓存路径的读取字节量为 0。留出集保持原始请求长度、会话顺序和到达间隔，不参与参数拟合。"},{"id":"P2","title":"测量纯计算吞吐 C_P 与引擎固定调度开销 t_sched_engine","goal":"分离预填充设备计算时间与引擎固定调度时间，建立不同上下文长度、增量计算量和批量条件下的纯计算性能表。","setup":"采用 A1 配置，关闭共享 L2 DRAM 与 P→D 传输。先测全量计算，再预置本地 HBM 前缀，测量不同历史上下文长度下的增量计算。固定并发档位为 1、2、4、8，超过引擎容量的档位跳过并记录。采集请求进入可调度状态、调度开始、首个计算任务启动、末个计算任务完成及引擎返回结果的时间戳。使用设备事件和流水线时间线测量整个 P 实例的计算关键路径，保留模型内部通信、专家路由及流水线气泡。固定调度开销使用无排队、单次调度完成的样本拟合，分块调度样本另行记录调度轮数。","formula":"C_P(L,H₁,U,b) = Σ请求 U / T_comp_batch，单位为 Token/s，其中 b 为实际批量。T_comp_batch 取整批计算关键路径的墙钟时间，禁止直接累加各卡耗时。单请求无排队时，T_engine = t_sched_engine + T_comp。取 t_sched_engine = median(T_engine − T_comp)，并用多长度档回归截距交叉验证。发生多轮调度时，按实测轮数与每轮非重叠调度时间计算额外开销。","verify":"确认 L2 读取量与 P→D 传输量均为 0。每档报告样本数、吞吐中位数、P95 计算时间及变异系数。建议验真门槛为同档计算时间变异系数不超过 5%，独立重复测量的吞吐中位数偏差不超过 5%。检查调度残差与输入长度、批量及调度轮数的关系，若存在明显趋势，按批量或调度轮数分档，禁止将变化项并入统一固定开销。"},{"id":"P3","title":"测量共享 L2 DRAM 加载带宽 BW_load 与并发饱和点","goal":"获得共享 L2 DRAM 至 P 实例本地 HBM 的有效加载带宽、单次加载启动开销及并发饱和曲线。","setup":"采用 A2 配置，提前写入并核验目标前缀，清除对应的本地 HBM 副本。固定加载长度为 16K、32K、64K、128K、262K Token，按模型容量保留有效档位。每个长度档依次测试 1、2、4、8、16 路并发（并核验跨节点 64K/128K k=1/8），达到调度上限或连续两档进入饱和后停止。使用互不重复的前缀，避免请求间加载合并。以读取任务提交为起点，以对应 KV 在本地 HBM 可供计算使用为终点。记录实际有效载荷字节数、传输计数器、加载并发度与任务完成时间。写入预热后用 c=4 并发 LRU 淘汰清空本地 HBM，确认 device_hit=0 后正式采样（k=1 每档 3 次）。","formula":"单路加载时间 T_load = t_load,0 + B_load / BW_load(1)。在固定并发 c 下，对不同字节量拟合启动开销与带宽。聚合带宽 BW_load(c) = Σ请求 B_load / (t_最后完成 − t_最早提交)，单位为 GB/s，1 GB = 10⁹ B。相邻并发档增益 g(c) = [BW_load(2c) − BW_load(c)] / BW_load(c)。连续两次并发翻倍的带宽增益均低于 5% 时，将首个满足条件的 c 记为饱和并发候选值。","verify":"核对目标前缀的实际 L2 命中量与预置量，要求本地 HBM 初始命中量、其他缓存来源读取量及 P→D 传输量均为 0。有效载荷与底层传输字节量分开报告，记录对齐填充、元数据和重传开销。建议验真门槛为饱和档重复测量带宽偏差不超过 5%，加载时间模型在独立样本上的中位绝对百分比误差不超过 10%。未观察到平台期时，仅报告已测并发范围与最高实测带宽。"},{"id":"P4","title":"测量 P→D 带宽 BW_{P→D} 与端到端固定调度开销 t_sched_e2e","goal":"分离跨实例 KV 传输、引擎调度及端到端固定开销，确定首 Token 时延模型中的计费边界。","setup":"采用 B2 配置，固定 P、D 拓扑与传输协议，使用空闲 D 实例，关闭目标请求的历史前缀复用并确认共享 L2 DRAM 无实际读取。沿用 P1 长度档，先以单请求串行测量，再按 1、2、4、8、16 路并发补测传输竞争。采集 P 端 KV 就绪、传输提交、D 端接收完成、KV 可用、首 Token 生成及客户端收到首 Token 的时间戳。优先使用同一时钟域的传输完成事件，跨节点计时需记录时钟偏差。使用无排队样本拟合固定开销，计算与传输发生重叠时按时间线并集扣除。","formula":"T_{P→D} = t_{P→D,0} + B_{P→D} / BW_{P→D}(c)，其中 B_{P→D} 为实际跨实例传输的有效 KV 字节量。TTFT = t_客户端收到首Token − t_客户端提交请求。设 T_active 为首 Token 关键路径上计算、加载、传输及 D 端必要处理区间的并集时长，则 t_sched_e2e = median(TTFT − T_queue − T_active)。t_sched_e2e 包含关键路径上的引擎固定调度开销，端到端预测时不再重复叠加 t_sched_engine。传输启动开销已包含在 T_{P→D} 中。","verify":"逐条核对 P 端发送量、D 端接收量及实际 KV 分片映射。确认首 Token 返回是否依赖 P→D 完成，仅计入存在依赖关系的传输区间。建议验真门槛为跨节点时钟偏差不超过最短被测传输时间的 1%，独立样本传输时间的中位绝对百分比误差不超过 10%，固定开销在不同长度档的中位数偏差不超过 10%。若残差随输入长度或并发持续增长，单独建模排队、分块或资源竞争开销。"},{"id":"P5","title":"校准三态混合命中重叠系数，回测 200 条留出请求","goal":"在本地 HBM 命中、共享 L2 DRAM 命中和未命中重算三种状态并存时，校准计算、加载与 P→D 传输的重叠程度，验证容量模型的端到端预测精度。","setup":"采用 B3 配置，恢复目标调度、分块预填充、共享 L2 DRAM 读写及 P→D 流水线。使用标定集构造三种纯状态及混合状态，按实际 H₁、H₂、U 分桶，覆盖低并发、接近饱和及饱和负载。每个有效桶至少采集 30 条请求，保存计算、加载、传输与排队时间线。固定 P2 至 P4 的基础参数，仅使用标定集拟合重叠系数。冻结参数后，按原始会话顺序和到达间隔回放 200 条留出请求，按原始历史恢复缓存初始状态。保持原生 MTP 配置，被动记录接受长度 α，不将其作为独立拟合参数。","formula":"令 T_C、T_L、T_D 分别为纯计算、共享 L2 DRAM 加载及首 Token 关键路径上的 P→D 传输预测时间。S = T_C + T_L + T_D，M = max(T_C,T_L,T_D)。由实测时间线并集 T_union 得到重叠系数 ρ = (S − T_union) / (S − M)，仅在 S > M 时拟合，约束 0 ≤ ρ ≤ 1。S = M 时直接取 T_mix = S，其余情况取 T_mix = S − ρ × (S − M)。TTFT_pred = T_queue,pred + t_sched_e2e + T_mix + T_other，其中 T_other 仅包含尚未计入的必要处理时间。回测误差 APE_i = |TTFT_pred,i − TTFT_obs,i| / TTFT_obs,i，WAPE = Σ|TTFT_pred,i − TTFT_obs,i| / ΣTTFT_obs,i。","verify":"逐条保存 200 条留出请求的预测值、实测值、命中构成、并发度及误差。排队时间由目标调度模型预测，禁止使用留出请求的实测排队时间代替预测值。建议验收门槛为有效回测 200 条、整体 WAPE 不超过 10%、P50 与 P95 首 Token 时延的相对误差分别不超过 10% 与 15%，样本数不少于 20 的各命中状态桶 WAPE 不超过 15%。失败、超时与缺失样本单独列出，不得静默剔除。未达门槛时按命中构成、上下文长度、并发度和排队时间分解残差，重新标定后更换独立留出集复验。本轮不单独标定 MTP 接受长度 α，对端 HBM（Peer-L1）与本地 Host DRAM 带宽留待后续补充标定。"}]},"decode":{"title":"Decode（D）定长正交 TPOT 离线标定操作规程（展开查看 4 机 32 卡梯度阶梯与采样口径）","summary":"线上 1s 混跑日志同时受到上下文长度、请求到达、批次组成和缓存命中率变化的影响，适合观察实际运行状态，无法直接分离并发对 TPOT 的影响。离线标定固定输入输出长度，采用阶梯保活 ramp 逐档维持目标并发，并为每个请求生成唯一的 512 token 头部，消除重复前缀复用对容量测量的干扰。","envMatrix":{"headers":["配置项","固定值","作用与注意事项"],"rows":[["模型与部署拓扑","典型长上下文混合注意力 MoE 模型，4 机 32 卡 Decode 实例（TP4×PP1×DP8×EP32）","固定模型权重、推理引擎版本、计算精度和通信配置。DP8 对应 8 个数据并行副本，全实例并发与单副本并发分别记录。"],["专家路由与请求分发","默认真实专家路由（关闭强制专家负载均衡），关闭会话亲和保证 DP8 均衡","保留真实专家路由产生的计算与通信开销。采用均衡分发策略，逐档核验各 DP 副本的实际活跃请求数。"],["定长请求与前缀","输入 16K、64K、128K、256K token，每条请求使用唯一 512 token 头部","链式前缀哈希确保并发流零 KV 共享，max_tokens 设为 262,144（256K 档 196,608），防止长阶梯中早停结束。"],["并发与调度","16K: B_D=1→32（10 档），64K: 1→28（8 档），128K: 1→24（7 档），256K: 1→16（5 档）","采用阶梯保活 ramp 累加并发，保持全实例 8×B_D 路在途。达到 KV>92% 或抢占增量>0 时早停。"],["多 token 预测与采样","原生 MTP 配置，每档稳定后连续采样 10–14s（每 2s 抓一次 Prometheus），直接拟合与 α 无关的 T_step","合成文本会拉高草稿接受率，因此曲线以服务端 ITL（T_step）为准，建模时除以业务设定或基线折算的 α。"]]},"steps":[{"id":"D1","title":"核验部署拓扑并构造唯一前缀定长请求","goal":"建立可复现的 Decode 测量环境，使每组实验仅改变输入长度或目标并发中的一个变量。","setup":"记录模型与引擎版本、启动参数、KV Cache 数据类型、各类注意力层的缓存规格、显存可用块数及 MTP 配置。确认 32 卡全部就绪，8 个 DP 副本均参与服务。按输入长度分别生成请求集，每次初始发送和保活补发均使用新的 512 token 头部，从首个缓存块开始区分请求，剩余部分使用固定语料分布补齐。固定输出长度并忽略提前结束标记。为预填充侧和传输链路预留足够供给能力，单独记录首 token 到达时间。","formula":"L_in = 512 + L_body；L_out = 2048；L_ctx(t) = L_in + n_generated(t)；C_total = Σ C_dp，均衡时 C_total = 8 × C_dp。","verify":"逐请求检查分词后的输入长度、头部唯一性和实际输出长度，要求合格率为 100%。核验请求间无可复用的完整起始缓存块，排除系统固定模板后，测试请求的前缀缓存命中 token 数应为 0。确认无其他业务流量、无副本缺失、无强制专家负载均衡。"},{"id":"D2","title":"执行阶梯保活并发扫描与稳态采样","goal":"在固定上下文长度组内获得不同实际 Decode 并发对应的稳态性能点，避免一次性发压后请求陆续结束造成批次持续缩小。","setup":"每次固定一个输入长度，从最低并发档开始逐档升高。达到目标并发后持续保活，每完成一个请求立即补发同长度的新请求。每档先预热至少 30s，待实际 Decode 活跃数稳定后连续采样至少 120s；必要时延长采样，覆盖至少一个完整请求周转周期。按 1s 记录各 DP 活跃数、等待数、实际上下文长度、提交输出 token 数、调度轮次、KV Cache 占用、抢占、回退及错误。切换长度组前排空上一组请求。每组独立重复 3 次。","formula":"C_D(t) = Σ C_dp(t)；C̄_D = Σ[C_D(t) × Δt] / ΣΔt；偏差率 = |C̄_D − C_target| / C_target；DP 不均衡度 = max_i|C̄_i − C̄_D/8| / (C̄_D/8)。","verify":"建议验收门槛为实际平均 Decode 并发偏差率不超过 5%，各 DP 时间平均活跃数的不均衡度不超过 10%，稳态窗口内无请求失败、抢占、缓存换出或显存溢出。核验上下文长度分布在同一长度组的各档之间保持可比。若预填充供给不足、传输阻塞或等待队列持续增长，标记该档无效并记录原因，禁止用客户端在途数替代实际 Decode 活跃数。"},{"id":"D3","title":"对齐三种 TPOT 口径并进行分长度线性拟合","goal":"交叉核对客户端体验、引擎执行耗时与实例吞吐，得到可用于容量求解的并发与 TPOT 关系。","setup":"统一时间单位为 ms/token。客户端按请求记录首个与最后一个输出 token 的时间，剔除首 token 等待时间。引擎按实际执行轮次记录耗时、参与序列数和实际提交 token 数。实例侧按同一稳态窗口累计活跃序列时间与提交输出 token 数。三种口径均使用实际提交的有效输出 token，排除未接受的预测 token。客户端均值采用输出间隔数加权，同时保留逐请求 P50、P95、P99。按输入长度分别拟合，横轴使用全实例实际平均 Decode 并发，纵轴使用与目标 SLO 一致的 TPOT 统计量。MTP 对每轮耗时及有效输出数量的影响已进入实测值，再乘独立的 α 会重复计入加速收益。","formula":"TPOT_client = Σ(t_last − t_first) / Σ(N_out − 1)；TPOT_engine = Σ(Δt_iter × B_iter) / ΣN_committed,iter；TPOT_instance = 1000 × ∫C_D(t)dt / N_committed，积分时间单位为 s；TPOT_L(C) = a_L + b_L × C。B_iter 为该轮参与解码的序列数，Δt_iter 单位为 ms。","verify":"对齐采样窗口、序列范围与首 token 计数规则，避免将跨窗口请求的完整耗时与窗口内 token 数混用。建议三种加权均值的相对偏差不超过 5%，同档 3 次重复测量的变异系数不超过 5%。每个长度组至少保留 4 个有效并发点，建议线性拟合 R² 不低于 0.95、最大相对残差不超过 10%、斜率为正。出现明显拐点时采用分段拟合或实测插值，并报告有效区间。均值拟合结果不得直接用于承诺 P95 或 P99 SLO。"},{"id":"D4","title":"求解 SLO 交点并校核显存容量双边界","goal":"分别确定时延允许并发与 KV Cache 可容纳并发，取两者较小值作为该长度组的可用容量上限。","setup":"读取目标 TPOT SLO 及其统计口径，在对应长度组的有效拟合区间内求交点。按实际分片方式逐卡统计可用 KV Cache 块数，扣除运行时预留、其他常驻占用和安全余量。对全注意力层、滑动窗口注意力层及其他缓存状态分别计算单请求峰值占用，计入块对齐、输出增长及预测验证所需临时空间。以最先耗尽的卡或缓存池确定显存边界。围绕两条边界的较小值补测相邻并发档，保持其余配置不变。","formula":"C_SLO(L) = ⌊(T_SLO − a_L) / b_L⌋，仅适用于正斜率且交点位于有效拟合区间内；K_req,g,p(L) = Σ_l[⌈L_eff,l / B_l⌉ × S_l,g,p] + K_extra,g,p；C_mem(L) = 8 × min_g,p⌊K_available,g,p / K_req,g,p(L)⌋；C_safe(L) = 8 × ⌊min(C_SLO, C_mem) / 8⌋。g 表示卡，p 表示独立缓存池，B_l 为每块 token 数，S_l,g,p 为该层在对应卡及缓存池上的每块字节数。全注意力层按 L_in + L_out 计算峰值长度，滑动窗口层按实际缓存保留规则计算有效长度。","verify":"在候选容量档重复稳态测试 3 次，要求每次目标 TPOT 统计量均满足 SLO，所有卡及缓存池均保留规定安全余量，且无抢占、换出、显存溢出或请求失败。若最低档已超出 SLO，记录当前配置无合格档位；若最高实测档仍满足 SLO，记录已验证容量下界并继续安全补测，禁止直接外推。最终按输入长度输出拟合系数、有效区间、SLO 边界、显存边界、实测通过并发及限制因素。"}]}};
+  var CALIB_DATA = {"decode":{"alphaRef128":2.19,"alphaRef166":2.3,"curves":[{"L":16384,"label":"16K","nPts":10,"t0":13.411,"k":0.4171,"r2":0.99742,"kvMax":0.2232,"maxBd":32,"kvCap90":130.3,"maxTps":38584,"pts":[[1,13.489,13.488,0.0042,2369.7,17909],[2,14.256,14.256,0.0094,4485.8,18653],[4,14.985,14.981,0.0199,8539.6,19037],[8,16.731,16.727,0.0414,15287.8,19385],[12,18.893,18.891,0.0658,20267.2,19843],[16,20.266,20.254,0.0935,25183.4,20372],[20,21.886,21.872,0.1239,29154,20870],[24,23.29,23.271,0.155,32877.9,21274],[28,25.141,25.118,0.1882,35565.6,21643],[32,26.482,26.46,0.2232,38584.4,22026]]},{"L":65536,"label":"64K","nPts":8,"t0":13.463,"k":0.4839,"r2":0.99651,"kvMax":0.377,"maxBd":28,"kvCap90":67.1,"maxTps":33175,"pts":[[1,13.627,13.626,0.0122,2302.8,66623],[4,15.53,15.517,0.0493,8048.8,66825],[8,17.235,17.23,0.1002,14564.3,67128],[12,19.613,19.611,0.1523,19225.3,67368],[16,21.123,21.115,0.2067,24006.7,67713],[20,23.565,23.546,0.2625,26922.2,68005],[24,24.959,24.96,0.3185,30438.6,68220],[28,26.728,26.728,0.377,33175.3,68505]]},{"L":131072,"label":"128K","nPts":7,"t0":13.187,"k":0.6102,"r2":0.99831,"kvMax":0.7668,"maxBd":22.95,"kvCap90":27.5,"maxTps":27094,"pts":[[1,13.694,13.692,0.024,2337.3,132697],[3.98,15.509,15.483,0.1029,8124.4,135382],[7.78,17.94,17.911,0.2203,13724.9,138140],[11.65,20.723,20.716,0.3464,17903.8,140421],[15.4,22.481,22.462,0.4814,21814.5,142354],[19.2,24.949,24.931,0.6185,24575.7,144021],[22.95,27.028,27.008,0.7668,27094.1,145466]]},{"L":262144,"label":"256K","nPts":5,"t0":13.063,"k":0.7817,"r2":0.99977,"kvMax":0.9077,"maxBd":14.53,"kvCap90":14.7,"maxTps":19079,"pts":[[0.95,13.867,13.849,0.0472,2159.7,264375],[3.75,15.949,15.952,0.2025,7494.6,269987],[7.5,18.847,18.843,0.4286,12690,275667],[11.62,22.217,22.214,0.6864,16647.2,281114],[14.53,24.412,24.407,0.9077,19078.7,287753]]}]},"prefill":{"tSchedEngine":{"mean":0.291,"p50":0.29,"std":0.005,"n":25},"tSchedE2e":{"mean":0.382,"p50":0.357,"std":0.112,"n":25},"cpSweep":[{"L":4096,"ttft":0.857,"pf":0.516,"cpTtft":4778,"cpPf":7944},{"L":8192,"ttft":0.53,"pf":0.521,"cpTtft":15444,"cpPf":15723},{"L":16384,"ttft":0.58,"pf":0.559,"cpTtft":28224,"cpPf":29328},{"L":32768,"ttft":1.158,"pf":1.135,"cpTtft":28301,"cpPf":28881},{"L":65536,"ttft":2.026,"pf":1.99,"cpTtft":32353,"cpPf":32929},{"L":98304,"ttft":2.942,"pf":2.894,"cpTtft":33419,"cpPf":33969},{"L":131072,"ttft":3.902,"pf":3.841,"cpTtft":33594,"cpPf":34127},{"L":262144,"ttft":8.251,"pf":8.132,"cpTtft":31771,"cpPf":32237}],"cpPolyPf":{"a":0.312375198210157,"b":0.000023946668186876883,"c":2.247823680187805e-11,"r2":0.9993},"cpMulti":[{"L":16384,"c":2,"aggCp":34762},{"L":16384,"c":4,"aggCp":34854},{"L":65536,"c":2,"aggCp":36673},{"L":65536,"c":4,"aggCp":38602},{"L":131072,"c":4,"aggCp":36136}],"l2Lens":[{"L":16384,"loadGB":0.697,"ttft":0.324,"bwGet":9.44,"bwTtft":2.15},{"L":32768,"loadGB":1.336,"ttft":0.335,"bwGet":13.56,"bwTtft":3.98},{"L":65536,"loadGB":2.614,"ttft":0.358,"bwGet":15.4,"bwTtft":7.3},{"L":131072,"loadGB":5.171,"ttft":0.419,"bwGet":16.35,"bwTtft":12.35},{"L":262144,"loadGB":10.284,"ttft":0.54,"bwGet":16.84,"bwTtft":19.06}],"l2Conc":[{"L":65536,"k":1,"bwGet":15.62,"bwWall":7.02,"devH":0,"extH":65536},{"L":65536,"k":2,"bwGet":15.33,"bwWall":6.66,"devH":65536,"extH":65536},{"L":65536,"k":4,"bwGet":15.25,"bwWall":5.96,"devH":196608,"extH":65536},{"L":65536,"k":8,"bwGet":15.29,"bwWall":5.31,"devH":458752,"extH":65536},{"L":65536,"k":16,"bwGet":15.64,"bwWall":3.06,"devH":983040,"extH":65536},{"L":131072,"k":1,"bwGet":15.76,"bwWall":11.7,"devH":0,"extH":131072},{"L":131072,"k":2,"bwGet":16.33,"bwWall":11.02,"devH":131072,"extH":131072},{"L":131072,"k":4,"bwGet":16.61,"bwWall":10.13,"devH":393216,"extH":131072},{"L":131072,"k":8,"bwGet":16.58,"bwWall":7.68,"devH":917504,"extH":131072},{"L":131072,"k":16,"bwGet":16.73,"bwWall":4.79,"devH":1966080,"extH":131072}],"l2Cross":[{"L":65536,"k":1,"bwGet":15.79,"bwWall":5.43},{"L":65536,"k":8,"bwGet":21.79,"bwWall":2.75},{"L":131072,"k":1,"bwGet":24.35,"bwWall":9.26},{"L":131072,"k":8,"bwGet":24.52,"bwWall":4.49}],"bwPd":{"bwGBs":39.02,"interceptS":0.3664,"r2":0.99954,"pts":[{"L":16384,"gb":0.68,"p50":0.382,"mean":1.134},{"L":32768,"gb":1.36,"p50":0.399,"mean":0.504},{"L":65536,"gb":2.72,"p50":0.44,"mean":0.439},{"L":131072,"gb":5.43,"p50":0.506,"mean":0.507},{"L":262144,"gb":10.86,"p50":0.644,"mean":0.648}]},"overlapSamples":[{"label":"64K · h=50%（all L2）","loadGB":1.34,"tLocal":1.405,"tTarget":1.41,"exposedMs":5,"beta":"0.09（91% 掩盖）"},{"label":"64K · h=50%（50/50 混合）","loadGB":0.72,"tLocal":1.405,"tTarget":1.411,"exposedMs":6,"beta":"0.19（81% 掩盖）"},{"label":"128K · h=50%（all L2）","loadGB":2.61,"tLocal":2.476,"tTarget":2.496,"exposedMs":20,"beta":"0.18（82% 掩盖）"},{"label":"128K · h=50%（50/50 混合）","loadGB":1.36,"tLocal":2.476,"tTarget":2.479,"exposedMs":3,"beta":"0.05（95% 掩盖）"},{"label":"128K · h=80%（all L2）","loadGB":4.13,"tLocal":1.393,"tTarget":1.353,"exposedMs":0,"beta":"≈0（完全掩盖）"},{"label":"128K · h=95%（all L2）","loadGB":4.91,"tLocal":0.628,"tTarget":0.825,"exposedMs":196,"beta":"0.98（完全暴露）"},{"label":"128K · h=95%（50/50 混合）","loadGB":2.51,"tLocal":0.628,"tTarget":0.79,"exposedMs":161,"beta":"暴露比例受短计算限制"}],"holdout":{"n":200,"obsMean":0.654,"obsP50":0.517757,"obsP90":1.058468,"obsP99":2.641188,"cv2":0.41253,"hLocalPct":91.53,"hExtPct":0,"missPct":8.47,"mapeOverlap":7.08,"wapeOverlap":7.8,"mapeSerial":6.42,"wapeSerial":7.27}},"online56":{"wqAvg":2.732,"wqPerP":"1.74 / 4.04 / 2.40 s","pfAvg":1.325,"pfPct":"P50 0.72 / P90 1.58 / P99 2.44 s","pTtftAvg":4.322,"e2eTtftAvg":4.591,"ca2":1.284,"cv2Ttft":4.297,"hLocal":25.02,"hExt":70.89,"mRate":4.09,"l2TotalTB":70.99,"l2SustainedPerP":15.36,"l2GetAvgGBs":15.5,"l2PeakRange":"91.4–98.7"}};
+
+  function renderSopDetails(sop) {
+    var h = '<details class="calib-sop"><summary>' + escMath(sop.title) + '</summary><div class="sop-body">';
+    if (sop.summary) h += '<p class="sop-summary">' + escMath(sop.summary) + '</p>';
+    if (sop.envMatrix) h += renderTable({ title: "实验环境与关键配置对照", headers: sop.envMatrix.headers, rows: sop.envMatrix.rows });
+    (sop.steps || []).forEach(function(st) {
+      h += '<div class="sop-step">' +
+        '<div class="sop-step-head">' + esc(st.id) + ' · ' + escMath(st.title) + '</div>' +
+        '<div class="sop-kv"><strong>目标：</strong>' + escMath(st.goal) + '</div>' +
+        '<div class="sop-kv"><strong>操作：</strong>' + escMath(st.setup) + '</div>' +
+        '<div class="sop-kv"><strong>口径与公式：</strong>' + escMath(st.formula) + '</div>' +
+        '<div class="sop-kv"><strong>验真门槛：</strong>' + escMath(st.verify) + '</div>' +
+      '</div>';
+    });
+    h += '</div></details>';
+    return h;
+  }
+
+  // Offline Decode Fixed-Length TPOT Chart & Interactive Alpha Selector
+  var curAlpha = 2.2;
+  var CURVE_COLORS = { "16K": "#059669", "64K": "#2563eb", "128K": "#7c3aed", "256K": "#d97706" };
+
+  function showTipAt(wrapId, tipId, evt, htmlText) {
+    var wrap = document.getElementById(wrapId);
+    var tip = document.getElementById(tipId);
+    if (!wrap || !tip) return;
+    var rect = wrap.getBoundingClientRect();
+    var x = evt.clientX - rect.left + 12;
+    var y = evt.clientY - rect.top - 10;
+    tip.innerHTML = htmlText;
+    tip.style.display = "block";
+    if (x + tip.offsetWidth > rect.width - 8) x = Math.max(8, x - tip.offsetWidth - 24);
+    if (y + tip.offsetHeight > rect.height - 8) y = Math.max(8, rect.height - tip.offsetHeight - 8);
+    if (y < 6) y = 6;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+
+  function renderOfflineTpot() {
+    var svg = document.getElementById("offTpotSvg");
+    var leg = document.getElementById("offTpotLegend");
+    var kpiEl = document.getElementById("offTpotKpis");
+    var tblEl = document.getElementById("offTpotTbl");
+    if (!svg || !leg || !kpiEl || !tblEl) return;
+
+    var alpha = curAlpha;
+    var isRaw = Math.abs(alpha - 1.0) < 0.01;
+    var curves = CALIB_DATA.decode.curves;
+    var c128 = curves.find(function(c) { return c.label === "128K"; });
+    var c256 = curves.find(function(c) { return c.label === "256K"; });
+    var slo128 = ((12.5 * alpha) - c128.t0) / c128.k;
+    var slo256 = ((12.5 * alpha) - c256.t0) / c256.k;
+    var eff256 = Math.min(slo256, c256.kvCap90);
+
+    kpiEl.innerHTML =
+      '<div class="tpot-kpi"><div class="lbl">128K 空载截距 ' + (isRaw ? 'T<sub>step,0</sub>' : 'T<sub>0</sub>') + '</div><div class="val">' + (c128.t0 / alpha).toFixed(2) + ' ms</div><div class="sub">原始单步 ' + c128.t0.toFixed(2) + ' ms（R<sup>2</sup>=' + c128.r2.toFixed(4) + '）</div></div>' +
+      '<div class="tpot-kpi"><div class="lbl">128K 并发斜率 ' + (isRaw ? 'k<sub>step</sub>' : 'k<sub>D</sub>') + '</div><div class="val">' + (c128.k / alpha).toFixed(3) + ' ms/(req·DP)</div><div class="sub">原始斜率 ' + c128.k.toFixed(3) + ' ms/(req·DP)</div></div>' +
+      '<div class="tpot-kpi"><div class="lbl">128K 双边界并发上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (Math.min(slo128, c128.kvCap90).toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? 'KV 90% 上限 27.5 req/DP' : ('SLO ' + slo128.toFixed(1) + ' / KV 90% ' + c128.kvCap90.toFixed(1))) + '</div></div>' +
+      '<div class="tpot-kpi"><div class="lbl">256K 双边界并发上限</div><div class="val">' + (isRaw ? '原始 T<sub>step</sub>' : (eff256.toFixed(1) + ' req/DP')) + '</div><div class="sub">' + (isRaw ? '实测 14.53 达 90.8% 显存' : ('受 KV 上限约束（SLO ' + slo256.toFixed(1) + '）')) + '</div></div>';
+
+    var W = 860, H = 340, pad = { l: 60, r: 30, t: 24, b: 46 };
+    var pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    var xMin = 0, xMax = 35;
+    var yMin = isRaw ? 10 : 4;
+    var yMax = isRaw ? 30 : Math.max(15, Math.ceil(28 / alpha) + 2);
+    var sx = function(v) { return pad.l + ((v - xMin) / (xMax - xMin)) * pw; };
+    var sy = function(v) { return pad.t + ph - ((v - yMin) / (yMax - yMin)) * ph; };
+    var out = [];
+
+    var yStep = isRaw ? 4 : 2;
+    for (var y = yMin; y <= yMax; y += yStep) {
+      out.push('<line x1="' + pad.l + '" y1="' + sy(y).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(y).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+      out.push('<text x="' + (pad.l - 8) + '" y="' + (sy(y) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + y + '</text>');
+    }
+    for (var x = 0; x <= 35; x += 5) {
+      out.push('<line x1="' + sx(x).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx(x).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+      out.push('<text x="' + sx(x).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + x + '</text>');
+    }
+    out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+    out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+    out.push('<text x="' + (pad.l + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">单 DP 活跃解码并发 B<tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5"> (req/DP)</tspan></text>');
+    out.push('<text x="16" y="' + (pad.t + ph / 2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph / 2) + ')">' + (isRaw ? '原始单步耗时 Tstep (ms)' : ('折算 TPOT = Tstep / ' + alpha.toFixed(1) + ' (ms)')) + '</text>');
+
+    if (!isRaw && 12.5 >= yMin && 12.5 <= yMax) {
+      out.push('<line x1="' + pad.l + '" y1="' + sy(12.5).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(12.5).toFixed(1) + '" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="7 5"/>');
+      out.push('<text x="' + (pad.l + 8) + '" y="' + (sy(12.5) - 6).toFixed(1) + '" font-size="11" font-weight="700" fill="var(--red)">SLO 红线 12.5 ms (TPS = 80 tok/s)</text>');
+    }
+
+    curves.forEach(function(c, ci) {
+      var col = CURVE_COLORS[c.label] || "#2563eb";
+      var xEnd = Math.min(34, c.maxBd + 2.5);
+      var y0 = c.t0 / alpha;
+      var y1 = (c.t0 + c.k * xEnd) / alpha;
+      out.push('<line x1="' + sx(0).toFixed(1) + '" y1="' + sy(Math.max(yMin, Math.min(yMax, y0))).toFixed(1) + '" x2="' + sx(xEnd).toFixed(1) + '" y2="' + sy(Math.max(yMin, Math.min(yMax, y1))).toFixed(1) + '" stroke="' + col + '" stroke-width="2" stroke-dasharray="5 3" opacity="0.72"/>');
+      var pathD = c.pts.map(function(p, i) {
+        return (i === 0 ? "M" : "L") + sx(p[0]).toFixed(1) + "," + sy(Math.max(yMin, Math.min(yMax, p[1] / alpha))).toFixed(1);
+      }).join(" ");
+      out.push('<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="2.4"/>');
+      c.pts.forEach(function(p, pi) {
+        out.push('<circle class="off-tpot-pt" data-ci="' + ci + '" data-pi="' + pi + '" cx="' + sx(p[0]).toFixed(1) + '" cy="' + sy(Math.max(yMin, Math.min(yMax, p[1] / alpha))).toFixed(1) + '" r="4.6" fill="' + col + '" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+      });
+    });
+
+    svg.innerHTML = out.join("");
+    svg.querySelectorAll(".off-tpot-pt").forEach(function(el) {
+      el.addEventListener("mousemove", function(evt) {
+        var c = curves[Number(el.getAttribute("data-ci"))];
+        var p = c.pts[Number(el.getAttribute("data-pi"))];
+        showTipAt("offTpotWrap", "offTpotTip", evt,
+          '<strong>定长 ' + c.label + '（L<sub>eff</sub>≈' + Math.round(p[5]/1000) + 'K）</strong><br>' +
+          '实测并发：' + p[0] + ' req/DP<br>' +
+          '原始 T<sub>step</sub> / SSE P50：' + p[1] + ' / ' + p[2] + ' ms<br>' +
+          (isRaw ? '' : ('折算 TPOT（α=' + alpha.toFixed(1) + '）：' + (p[1]/alpha).toFixed(2) + ' ms<br>')) +
+          'KV 峰值占用：' + (p[3]*100).toFixed(1) + '%（零抢占）'
+        );
+      });
+      el.addEventListener("mouseleave", function() {
+        var t = document.getElementById("offTpotTip");
+        if (t) t.style.display = "none";
+      });
+    });
+
+    leg.innerHTML = curves.map(function(c) {
+      return '<span><i style="background:' + (CURVE_COLORS[c.label]||"#2563eb") + '"></i>' + c.label + '（R<sup>2</sup>=' + c.r2.toFixed(4) + '）</span>';
+    }).join("") + (isRaw ? '' : '<span><i style="background:var(--red)"></i>SLO 12.5 ms</span>');
+
+    var tblRows = curves.map(function(c) {
+      var bSlo = ((12.5 * alpha) - c.t0) / c.k;
+      var bind = isRaw ? "—" : (c.kvCap90 < bSlo ? "KV 容量受限" : "计算 SLO 受限");
+      return [
+        c.label,
+        String(c.nPts),
+        c.t0.toFixed(2) + " + " + c.k.toFixed(3) + "·B_D",
+        c.r2.toFixed(4),
+        isRaw ? "—" : ((c.t0/alpha).toFixed(2) + " + " + (c.k/alpha).toFixed(3) + "·B_D"),
+        isRaw ? "—" : (bSlo.toFixed(1) + " req/DP"),
+        (c.kvCap90.toFixed(1) + " req/DP（实测 " + (c.kvMax*100).toFixed(1) + "%）"),
+        bind
+      ];
+    });
+    tblEl.innerHTML = renderTable({
+      title: "定长正交标定拟合系数与双边界对照（α = " + alpha.toFixed(1) + "）",
+      headers: ["长度档", "档位数", "原始 T_{step}(ms)", "R²", "折算 TPOT(ms)", "计算 B_{D,SLO}", "KV 90% 上限", "主导边界"],
+      rows: tblRows
+    });
+  }
+
+  // Prefill Calibration Charts & Online Breakdown
+  var curPfView = "cp";
+  function renderPrefillCharts() {
+    var svg = document.getElementById("pfSvg");
+    var leg = document.getElementById("pfLegend");
+    if (!svg || !leg) return;
+    var W = 860, H = 310, pad = { l: 64, r: 34, t: 24, b: 46 };
+    var pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    var out = [];
+
+    if (curPfView === "cp") {
+      var pts = CALIB_DATA.prefill.cpSweep;
+      var multi = CALIB_DATA.prefill.cpMulti;
+      var xMin = 0, xMax = 280, yMin = 0, yMax = 44;
+      var sx = function(v) { return pad.l + ((v - xMin) / (xMax - xMin)) * pw; };
+      var sy = function(v) { return pad.t + ph - ((v - yMin) / (yMax - yMin)) * ph; };
+      for (var y = 0; y <= 44; y += 8) {
+        out.push('<line x1="' + pad.l + '" y1="' + sy(y).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy(y).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (sy(y) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + y + 'K</text>');
+      }
+      for (var x = 0; x <= 280; x += 32) {
+        out.push('<line x1="' + sx(x).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx(x).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx(x).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + x + 'K</text>');
+      }
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw/2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">未命中输入长度 Lmiss (K tokens)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph/2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph/2) + ')">有效计算吞吐 CP (K tok/s)</text>');
+
+      // Smooth curve from quadratic fit on prefill_time
+      var pfFit = CALIB_DATA.prefill.cpPolyPf;
+      var fitPts = [];
+      for (var lk = 4; lk <= 262; lk += 4) {
+        var Ltok = lk * 1000;
+        var tEst = pfFit.a + pfFit.b * Ltok + pfFit.c * Ltok * Ltok;
+        fitPts.push([lk, (Ltok / tEst) / 1000]);
+      }
+      out.push('<path d="' + fitPts.map(function(p, i){ return (i===0?"M":"L")+sx(p[0]).toFixed(1)+","+sy(p[1]).toFixed(1); }).join(" ") + '" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-dasharray="5 3"/>');
+      out.push('<path d="' + pts.map(function(p, i){ return (i===0?"M":"L")+sx(p.L/1024).toFixed(1)+","+sy(p.cpPf/1000).toFixed(1); }).join(" ") + '" fill="none" stroke="var(--accent)" stroke-width="2.6"/>');
+      pts.forEach(function(p, i) {
+        out.push('<circle class="pf-pt" data-kind="cp" data-i="' + i + '" cx="' + sx(p.L/1024).toFixed(1) + '" cy="' + sy(p.cpPf/1000).toFixed(1) + '" r="4.8" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+      });
+      multi.forEach(function(p, i) {
+        var col = p.c === 4 ? "#059669" : "#7c3aed";
+        out.push('<rect class="pf-pt" data-kind="cpm" data-i="' + i + '" x="' + (sx(p.L/1024)-4.5).toFixed(1) + '" y="' + (sy(p.aggCp/1000)-4.5).toFixed(1) + '" width="9" height="9" rx="2" fill="' + col + '" stroke="var(--surface)" stroke-width="1.2" style="cursor:pointer"/>');
+      });
+      leg.innerHTML =
+        '<span><i style="background:var(--accent)"></i>单路纯计算 C<sub>P</sub>（prefill 耗时口径）</span>' +
+        '<span><i style="background:var(--cyan)"></i>二次拟合曲线（t<sub>pf</sub> R<sup>2</sup>=' + pfFit.r2 + '）</span>' +
+        '<span><i class="dot" style="background:#7c3aed"></i>c=2 并发饱和吞吐</span>' +
+        '<span><i class="dot" style="background:#059669"></i>c=4 并发饱和吞吐（峰值 38.6K）</span>';
+    } else if (curPfView === "l2") {
+      var lPts = CALIB_DATA.prefill.l2Lens;
+      var cPts = CALIB_DATA.prefill.l2Cross;
+      var xMin2 = 0, xMax2 = 280, yMin2 = 0, yMax2 = 42;
+      var sx2 = function(v) { return pad.l + ((v - xMin2) / (xMax2 - xMin2)) * pw; };
+      var sy2 = function(v) { return pad.t + ph - ((v - yMin2) / (yMax2 - yMin2)) * ph; };
+      for (var y2 = 0; y2 <= 42; y2 += 6) {
+        out.push('<line x1="' + pad.l + '" y1="' + sy2(y2).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy2(y2).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (sy2(y2) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + y2 + '</text>');
+      }
+      for (var x2 = 0; x2 <= 280; x2 += 32) {
+        out.push('<line x1="' + sx2(x2).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx2(x2).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx2(x2).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + x2 + 'K</text>');
+      }
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw/2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">加载前缀长度 L (K tokens，device_hit = 0)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph/2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph/2) + ')">有效加载带宽 (GB/s)</text>');
+
+      // Reference P->D 39.02 GB/s
+      out.push('<line x1="' + pad.l + '" y1="' + sy2(CALIB_DATA.prefill.bwPd.bwGBs).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy2(CALIB_DATA.prefill.bwPd.bwGBs).toFixed(1) + '" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="6 4"/>');
+      out.push('<text x="' + (W - pad.r - 6) + '" y="' + (sy2(CALIB_DATA.prefill.bwPd.bwGBs) - 6).toFixed(1) + '" text-anchor="end" font-size="10.8" font-weight="700" fill="var(--amber)">对照：P→D 带宽 ' + CALIB_DATA.prefill.bwPd.bwGBs + ' GB/s</text>');
+
+      out.push('<path d="' + lPts.map(function(p, i){ return (i===0?"M":"L")+sx2(p.L/1024).toFixed(1)+","+sy2(p.bwGet).toFixed(1); }).join(" ") + '" fill="none" stroke="var(--green)" stroke-width="2.6"/>');
+      lPts.forEach(function(p, i) {
+        out.push('<circle class="pf-pt" data-kind="l2" data-i="' + i + '" cx="' + sx2(p.L/1024).toFixed(1) + '" cy="' + sy2(p.bwGet).toFixed(1) + '" r="4.8" fill="var(--green)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+      });
+      cPts.forEach(function(p, i) {
+        var col = p.k === 8 ? "#7c3aed" : "#2563eb";
+        out.push('<rect class="pf-pt" data-kind="l2c" data-i="' + i + '" x="' + (sx2(p.L/1024)-4.5 + (p.k===8?5:-5)).toFixed(1) + '" y="' + (sy2(p.bwGet)-4.5).toFixed(1) + '" width="9" height="9" rx="2" fill="' + col + '" stroke="var(--surface)" stroke-width="1.2" style="cursor:pointer"/>');
+      });
+      leg.innerHTML =
+        '<span><i style="background:var(--green)"></i>单机共享 L2 get 带宽（k=1）</span>' +
+        '<span><i class="dot" style="background:#2563eb"></i>1P4D 跨机核验（k=1）</span>' +
+        '<span><i class="dot" style="background:#7c3aed"></i>1P4D 跨机核验（k=8，达 24.5 GB/s）</span>' +
+        '<span><i style="background:var(--amber)"></i>P→D 参照线（39.02 GB/s）</span>';
+    } else {
+      var pd = CALIB_DATA.prefill.bwPd;
+      var xMin3 = 0, xMax3 = 12, yMin3 = 0.3, yMax3 = 0.72;
+      var sx3 = function(v) { return pad.l + ((v - xMin3) / (xMax3 - xMin3)) * pw; };
+      var sy3 = function(v) { return pad.t + ph - ((v - yMin3) / (yMax3 - yMin3)) * ph; };
+      for (var y3 = 0.3; y3 <= 0.72; y3 += 0.1) {
+        out.push('<line x1="' + pad.l + '" y1="' + sy3(y3).toFixed(1) + '" x2="' + (W - pad.r) + '" y2="' + sy3(y3).toFixed(1) + '" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="3 3"/>');
+        out.push('<text x="' + (pad.l - 8) + '" y="' + (sy3(y3) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + y3.toFixed(1) + '</text>');
+      }
+      for (var x3 = 0; x3 <= 12; x3 += 2) {
+        out.push('<line x1="' + sx3(x3).toFixed(1) + '" y1="' + pad.t + '" x2="' + sx3(x3).toFixed(1) + '" y2="' + (H - pad.b) + '" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4"/>');
+        out.push('<text x="' + sx3(x3).toFixed(1) + '" y="' + (H - pad.b + 18) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + x3 + ' GB</text>');
+      }
+      out.push('<line x1="' + pad.l + '" y1="' + (H - pad.b) + '" x2="' + (W - pad.r) + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<line x1="' + pad.l + '" y1="' + pad.t + '" x2="' + pad.l + '" y2="' + (H - pad.b) + '" stroke="var(--text)" stroke-width="1.2"/>');
+      out.push('<text x="' + (pad.l + pw/2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">跨实例传输 KV 数据量 (GB，1 GB = 10⁹ B)</text>');
+      out.push('<text x="16" y="' + (pad.t + ph/2) + '" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)" transform="rotate(-90 16 ' + (pad.t + ph/2) + ')">P→D p50 TTFT (s)</text>');
+
+      var slope = 1 / pd.bwGBs;
+      out.push('<line x1="' + sx3(0).toFixed(1) + '" y1="' + sy3(pd.interceptS).toFixed(1) + '" x2="' + sx3(11.5).toFixed(1) + '" y2="' + sy3(Math.min(yMax3, pd.interceptS + slope * 11.5)).toFixed(1) + '" stroke="var(--amber)" stroke-width="2.2" stroke-dasharray="6 4"/>');
+      pd.pts.forEach(function(p, i) {
+        out.push('<circle class="pf-pt" data-kind="pd" data-i="' + i + '" cx="' + sx3(p.gb).toFixed(1) + '" cy="' + sy3(p.p50).toFixed(1) + '" r="5" fill="var(--purple)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"/>');
+      });
+      leg.innerHTML =
+        '<span><i class="dot" style="background:var(--purple)"></i>P 本地全命中 c=1 实测 p50 TTFT（16K→262K）</span>' +
+        '<span><i style="background:var(--amber)"></i>OLS 拟合：' + pd.interceptS.toFixed(3) + ' + ' + slope.toFixed(4) + '·GB（BW=' + pd.bwGBs + ' GB/s，R<sup>2</sup>=' + pd.r2.toFixed(4) + '）</span>';
+    }
+
+    svg.innerHTML = out.join("");
+    svg.querySelectorAll(".pf-pt").forEach(function(el) {
+      el.addEventListener("mousemove", function(evt) {
+        var k = el.getAttribute("data-kind");
+        var i = Number(el.getAttribute("data-i"));
+        var htmlText = "";
+        if (k === "cp") {
+          var p = CALIB_DATA.prefill.cpSweep[i];
+          htmlText = '<strong>L<sub>miss</sub> = ' + Math.round(p.L/1024) + 'K tok</strong><br>prefill 耗时：' + p.pf + ' s<br>有效 C<sub>P</sub>：' + p.cpPf.toLocaleString() + ' tok/s';
+        } else if (k === "cpm") {
+          var pm = CALIB_DATA.prefill.cpMulti[i];
+          htmlText = '<strong>L = ' + Math.round(pm.L/1024) + 'K · c = ' + pm.c + '</strong><br>聚合吞吐：' + pm.aggCp.toLocaleString() + ' tok/s';
+        } else if (k === "l2") {
+          var pl = CALIB_DATA.prefill.l2Lens[i];
+          htmlText = '<strong>L = ' + Math.round(pl.L/1024) + 'K（' + pl.loadGB + ' GB）</strong><br>单机 get 带宽：' + pl.bwGet + ' GB/s<br>TTFT：' + pl.ttft + ' s（device_hit = 0）';
+        } else if (k === "l2c") {
+          var pc = CALIB_DATA.prefill.l2Cross[i];
+          htmlText = '<strong>跨机 L = ' + Math.round(pc.L/1024) + 'K · k = ' + pc.k + '</strong><br>get 带宽：' + pc.bwGet + ' GB/s';
+        } else if (k === "pd") {
+          var pp = CALIB_DATA.prefill.bwPd.pts[i];
+          htmlText = '<strong>L = ' + Math.round(pp.L/1024) + 'K（' + pp.gb + ' GB）</strong><br>p50 TTFT：' + pp.p50 + ' s（mean ' + pp.mean + ' s）';
+        }
+        showTipAt("pfSvgWrap", "pfTip", evt, htmlText);
+      });
+      el.addEventListener("mouseleave", function() {
+        var t = document.getElementById("pfTip");
+        if (t) t.style.display = "none";
+      });
+    });
+  }
+
+  function renderPrefillTables() {
+    var offTbl = document.getElementById("pfOffTbl");
+    var onTbl = document.getElementById("pfOnTbl");
+    var ov = CALIB_DATA.prefill.overlapSamples;
+    if (offTbl) {
+      offTbl.innerHTML = renderTable({
+        title: "三态混合命中重叠实测与固定开销汇总（注：64K 95% all L2 单点遇一次 1.797s 冷尾抖动，未纳入掩盖比例）",
+        headers: ["测试场景", "L2 加载量", "全本地基线", "实测 TTFT", "暴露增量", "重叠判定"],
+        rows: ov.map(function(r) {
+          return [r.label, r.loadGB + " GB", r.tLocal.toFixed(3) + " s", r.tTarget.toFixed(3) + " s", "+" + r.exposedMs + " ms", r.beta];
+        }).concat([
+          ["t_{sched,engine}（短输入 128 tok）", "0 GB", "—", "mean 0.291 s / p50 0.290 s", "std 5.0 ms", "单 P 引擎固有开销"],
+          ["t_{sched,e2e}（经网关 128 tok）", "0 GB", "—", "p50 0.357 s / mean 0.382 s", "净增约 +67 ms", "含网关调度与转发"],
+          ["200 条真实轨迹留出集（低队列）", "平均 0 GB（91.5% 本地）", "—", "mean 0.654 s / P99 2.641 s", "纯 C_s² = 0.413", "MAPE 7.08% / WAPE 7.80%"]
+        ])
+      });
+    }
+    if (onTbl) {
+      var o = CALIB_DATA.online56;
+      onTbl.innerHTML = renderTable({
+        title: "56 卡 3P1D 线上混跑实测 vs 离线隔离标定对照",
+        headers: ["观测维度", "56 卡 3P1D 线上实测", "离线隔离标定参考", "工程含义"],
+        rows: [
+          ["端到端平均 TTFT", o.e2eTtftAvg + " s（P99 52.80 s）", "留出集均值 0.654 s（P99 2.641 s）", "线上延迟增量主要来自排队与集中回源"],
+          ["TTFT 变异系数", "总 CV² = " + o.cv2Ttft, "纯服务 C_s² = 0.413", "到达突发（C_a² = " + o.ca2 + "）与回源波峰放大排队方差"],
+          ["P 侧 TTFT 拆解", "排队 " + o.wqAvg + " s + 计算 " + o.pfAvg + " s（P 端合计 " + o.pTtftAvg + " s）", "t_{sched,e2e} p50 = 0.357 s", "高负载下排队等待占比达 63%"],
+          ["分层命中结构", "本地 " + o.hLocal + "% / L2 " + o.hExt + "% / 未命中 " + o.mRate + "%", "可按 h_L1、h_ext、m 三态可控注入", "外部 L2 回源占比 70.9%，是 P 侧主瓶颈"],
+          ["共享 L2 DRAM 读取", "3P 累计 " + o.l2TotalTB + " TB（稳态 " + o.l2SustainedPerP + " GB/s/P，峰值 " + o.l2PeakRange + "）", "单机 16.8 / 跨机 24.5 GB/s（单请求）", "波峰并发叠加时易打满回源通道"]
+        ]
+      });
+    }
+  }
+
+  // Bind source tab switchers & alpha / view controls
+  document.querySelectorAll("#tpotSourceTabs .src-tab").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var src = btn.dataset.tsrc;
+      document.querySelectorAll("#tpotSourceTabs .src-tab").forEach(function(b) { b.classList.toggle("active", b.dataset.tsrc === src); });
+      document.getElementById("tpotPaneOffline").classList.toggle("active", src === "offline");
+      document.getElementById("tpotPaneOnline").classList.toggle("active", src === "online");
+    });
+  });
+  document.querySelectorAll("#alphaTabs .pill-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      curAlpha = parseFloat(btn.dataset.alpha);
+      document.querySelectorAll("#alphaTabs .pill-btn").forEach(function(b) { b.classList.toggle("active", b === btn); });
+      renderOfflineTpot();
+      updateSim();
+    });
+  });
+  document.querySelectorAll("#pfSourceTabs .src-tab").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var src = btn.dataset.psrc;
+      document.querySelectorAll("#pfSourceTabs .src-tab").forEach(function(b) { b.classList.toggle("active", b.dataset.psrc === src); });
+      document.getElementById("pfPaneOffline").classList.toggle("active", src === "offline");
+      document.getElementById("pfPaneOnline").classList.toggle("active", src === "online");
+    });
+  });
+  document.querySelectorAll("#pfChartTabs .pill-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      curPfView = btn.dataset.pv;
+      document.querySelectorAll("#pfChartTabs .pill-btn").forEach(function(b) { b.classList.toggle("active", b === btn); });
+      renderPrefillCharts();
+    });
+  });
+
+  renderOfflineTpot();
+  renderPrefillCharts();
+  renderPrefillTables();
 
   // Real 1s TPOT Curve Data & Interactive SVG Chart
   var TPOT_DATA = {"nTotal":1500,"fitP50":{"n":1500,"intercept":6.609,"slope":0.2439,"r2":0.9254},"fitAvg":{"n":1500,"intercept":6.627,"slope":0.2543,"r2":0.8803},"bdCrossAvg":23.1,"bdCrossP50":24.2,"bins":[{"bMin":0,"bMax":2,"n":8,"bdAvg":0.58,"tpotAvg":6.02,"tpotP50":5.94,"tpotP10":5.66,"tpotP90":6.55,"itlAvg":7.04,"tpsAvg":166.98},{"bMin":2,"bMax":4,"n":11,"bdAvg":3.18,"tpotAvg":7.14,"tpotP50":7.05,"tpotP10":6.82,"tpotP90":7.79,"itlAvg":7.63,"tpsAvg":140.51},{"bMin":4,"bMax":6,"n":15,"bdAvg":5.03,"tpotAvg":7.83,"tpotP50":7.73,"tpotP10":7.52,"tpotP90":8.2,"itlAvg":7.98,"tpsAvg":127.81},{"bMin":6,"bMax":8,"n":61,"bdAvg":7.32,"tpotAvg":8.59,"tpotP50":8.51,"tpotP10":8.21,"tpotP90":9.27,"itlAvg":8.79,"tpsAvg":116.61},{"bMin":8,"bMax":10,"n":189,"bdAvg":9.03,"tpotAvg":8.85,"tpotP50":8.81,"tpotP10":8.54,"tpotP90":9.22,"itlAvg":8.97,"tpsAvg":113.1},{"bMin":10,"bMax":12,"n":65,"bdAvg":10.64,"tpotAvg":9.41,"tpotP50":9.24,"tpotP10":8.82,"tpotP90":10.2,"itlAvg":9.74,"tpsAvg":106.7},{"bMin":12,"bMax":14,"n":29,"bdAvg":12.88,"tpotAvg":10.16,"tpotP50":9.83,"tpotP10":9.51,"tpotP90":10.64,"itlAvg":10.24,"tpsAvg":98.61},{"bMin":14,"bMax":16,"n":47,"bdAvg":15.05,"tpotAvg":10.39,"tpotP50":10.15,"tpotP10":9.77,"tpotP90":11.43,"itlAvg":10.7,"tpsAvg":96.56},{"bMin":16,"bMax":18,"n":62,"bdAvg":17.12,"tpotAvg":11.1,"tpotP50":10.81,"tpotP10":10.34,"tpotP90":12.2,"itlAvg":11.46,"tpsAvg":90.52},{"bMin":18,"bMax":20,"n":118,"bdAvg":19.11,"tpotAvg":11.47,"tpotP50":11.22,"tpotP10":10.77,"tpotP90":12.46,"itlAvg":11.93,"tpsAvg":87.46},{"bMin":20,"bMax":22,"n":232,"bdAvg":21.24,"tpotAvg":12.17,"tpotP50":11.92,"tpotP10":11.44,"tpotP90":12.88,"itlAvg":12.18,"tpsAvg":82.4},{"bMin":22,"bMax":24,"n":412,"bdAvg":23,"tpotAvg":12.48,"tpotP50":12.22,"tpotP10":11.91,"tpotP90":13.24,"itlAvg":12.4,"tpsAvg":80.28},{"bMin":24,"bMax":26,"n":213,"bdAvg":24.84,"tpotAvg":12.86,"tpotP50":12.62,"tpotP10":12.14,"tpotP90":13.73,"itlAvg":12.65,"tpsAvg":77.98},{"bMin":26,"bMax":28,"n":36,"bdAvg":26.68,"tpotAvg":12.97,"tpotP50":12.78,"tpotP10":12.32,"tpotP90":13.67,"itlAvg":12.64,"tpsAvg":77.24}],"scatter":[[0.13,5.94,5.75],[0.34,5.77,5.88],[0.39,5.55,5.47],[0.67,5.7,5.66],[1.11,6.01,5.98],[3.33,6.87,6.77],[2.3,6.34,6.34],[2.62,7.07,7.1],[3.75,7.79,7.66],[3.94,7.85,7.75],[3.57,7.59,7.41],[4.37,7.92,7.75],[5.41,8.2,7.71],[4.01,7.51,7.55],[3.96,7.12,7.07],[4.18,7.48,7.1],[5.15,7.63,7.55],[4.96,7.66,7.6],[5.72,8,7.9],[6.41,8.53,8.48],[6.09,8.1,8.18],[5.54,7.98,7.98],[5.85,8.2,8.28],[6.72,8.53,8.44],[6.81,8.52,8.29],[6.28,8.16,8.02],[7.79,9.11,9.13],[7.48,8.63,8.58],[6.16,8.44,8.58],[6.41,8.46,8.52],[6.52,9.5,9.55],[7.42,9.34,8.78],[7.16,9.32,8.82],[7.69,8.77,8.86],[6.96,8.36,8.38],[6.96,8.25,8.3],[7.73,8.33,8.25],[7.68,8.83,8.83],[7.9,8.26,8.32],[7.86,8.42,8.43],[7.81,8.67,8.55],[8.2,9.19,8.79],[8.56,8.65,8.54],[7.87,8.22,8.15],[7.7,9.16,8.54],[8.7,9.38,9.03],[7.86,8.61,8.58],[9.64,9.04,9.08],[8.51,9.36,8.96],[7.92,8.71,8.64],[7.82,8.64,8.69],[10.1,9.13,9.11],[9.5,8.8,8.82],[7.97,9.3,8.89],[8.45,8.77,8.62],[8.87,9,8.88],[9.03,8.93,9],[9.36,8.96,8.74],[10.43,8.88,8.89],[10,9.06,8.89],[9.14,9.02,8.89],[10.96,8.96,8.91],[9.38,8.83,8.88],[10.3,9.28,9.33],[9.88,8.77,8.77],[9.39,8.77,8.74],[9.9,9.13,9.19],[8.59,8.26,8.3],[9.11,8.87,8.99],[9.23,8.84,8.88],[8.3,8.66,8.69],[8.45,8.69,8.62],[9.49,8.73,8.78],[7.93,8.66,8.6],[8.4,9.03,8.87],[8.93,8.92,9.05],[10.2,8.74,8.81],[9.49,9.22,9.04],[9.02,8.47,8.53],[7.95,8.3,8.31],[7.95,8.32,8.43],[7.87,8.21,8.22],[6.83,8.32,8.32],[6.73,8.54,8.41],[7.35,8.91,8.57],[7.89,8.62,8.36],[8.46,8.81,8.8],[8.05,8.49,8.49],[8.35,8.77,8.75],[8.29,8.58,8.55],[7.86,8.75,8.64],[7.29,8.42,8.42],[9.09,8.88,8.91],[9.27,8.78,8.8],[10.92,8.95,9],[10.77,9.05,9],[8.46,8.7,8.82],[8.66,8.86,8.93],[8.8,8.23,8.26],[8.52,9.28,8.62],[7.49,9.07,8.63],[10.05,11.42,10.05],[14.17,9.73,9.56],[15.07,9.97,9.98],[14.67,10.1,10.04],[14.51,10.09,9.84],[14.33,9.92,9.74],[12.74,9.49,9.42],[12.35,10.55,9.76],[13.52,10.02,10],[12.93,10.36,10.04],[11.68,9.87,9.47],[10.11,9.47,9.29],[8.99,9.04,9.03],[7.91,8.57,8.57],[8.05,8.84,8.69],[8.77,8.93,8.92],[11,9.71,9.45],[12.09,9.81,9.45],[10.89,10.41,9.75],[10.46,10.21,9.51],[13.58,10.3,9.98],[15.32,11.82,10.46],[16.55,10.12,10.09],[17.24,10.22,10.21],[15.74,10.17,10.17],[15.42,10.23,10.27],[16.2,11.97,10.98],[16.79,10.76,10.64],[20.16,11.42,11.55],[18.76,11.99,11.3],[19.41,11.67,11.47],[20.61,12.37,12.31],[19.59,11.47,11.57],[16.01,10.87,10.59],[16.09,10.45,10.68],[19.77,12.3,11.78],[22.47,12.22,12.2],[22.14,11.64,11.71],[21.26,11.42,11.47],[20.26,12.11,11.73],[21.71,11.76,11.84],[22.77,11.68,11.57],[23.29,13.36,12.29],[23.84,11.81,11.8],[22.74,12.31,12.16],[23.91,12.78,12.64],[23.64,12.6,12.56],[21.89,11.8,11.89],[22.97,13.22,12.28],[21.33,12.19,12],[23.58,12.52,12.61],[23.8,12.74,12.67],[23.25,12.59,12.33],[21.6,12.59,12.4],[25.34,12.73,12.33],[25.39,12.59,12.18],[23.41,12.85,12.01],[22.56,12.55,11.97],[22.33,12.25,11.84],[25.08,12.68,12.42],[22.7,12.1,12.1],[21.45,11.76,11.66],[23.8,12.29,12.21],[22.14,11.91,11.99],[21.75,12.19,12.21],[22.41,12.48,12.04],[23.24,12.75,12.52],[22.31,11.86,11.83],[22.75,11.98,11.96],[21.06,14.11,13.37],[23.06,12.62,12.21],[22.52,12.75,12.72],[22.47,12.46,12.45],[23.36,12.1,12.12],[22.68,11.96,11.91],[22.04,12.58,11.92],[21.97,11.99,11.95],[21.71,11.87,11.78],[22.44,12.18,12.05],[22.96,12.43,12.02],[24.22,12.6,12.74],[22.63,11.9,11.91],[21.02,11.75,11.73],[23.72,11.98,12.02],[22.97,13.45,12.52],[21.85,11.99,11.87],[23.16,12.9,12.32],[21.89,11.73,11.67],[22.7,12.35,11.98],[22.1,11.71,11.86],[19.2,10.86,10.88],[18.02,10.88,10.81],[18.5,10.88,10.77],[21.94,14.37,13.27],[21.2,12.4,12.03],[20.83,11.28,11.24],[20.28,13.6,13.52],[22.79,12.36,12.1],[21.07,12.07,11.7],[22.78,13.65,12.77],[23.43,13.07,12.35],[21.93,12.84,12.36],[20.93,11.74,11.71],[21.73,12.95,12.65],[22.15,12.24,12.15],[20.77,11.92,11.68],[18.48,10.83,10.88],[23.04,12.22,12.18],[23.8,12.35,12.07],[22.86,13.49,12.56],[22.85,11.81,11.83],[21.9,11.96,11.82],[23.83,11.91,11.85],[23.8,12.55,12.19],[21.8,12.47,12.26],[25.56,12.35,12.33],[21.58,12.09,11.55],[22,12.3,12.2],[21.04,11.99,11.82],[20.87,11.8,11.39],[22.68,13.37,12.54],[21.07,12.41,12.08],[22.16,12.36,12.16],[24.08,12.25,12.32],[24.47,12.11,12.09],[24.34,12.44,12.19],[22.94,13.4,12.63],[21.86,11.33,11.31],[19.63,11.42,11.12],[19.98,13.49,12.26],[24.43,12.34,12.31],[25.66,12.21,12.28],[26.18,12.31,12.26],[24.07,13.23,11.86],[21.97,12.47,12.39],[24.51,12.48,12.52],[23.1,12.67,12.23],[22.01,12.27,12.08],[22.89,13.6,12.53],[21.58,12.58,11.88],[17.94,10.68,10.6],[19.73,11.33,11],[21.9,12.18,12.07],[23.24,12.11,11.93],[19.74,10.77,10.66],[22.36,11.81,11.99],[23.12,12.43,11.98],[23.66,12.35,12.41],[25.64,13.96,13.41],[25.72,13.23,12.9],[26.57,12.95,12.47],[23.73,11.91,12.05],[25.76,12.87,12.28],[21.04,11.45,11.25],[24.09,12.28,12.39],[24.17,12.45,12.37],[23.15,12.4,12.33],[22.55,12.69,12.44],[23.85,13.5,13.23],[24.62,14.29,13.43],[26.27,14.3,13.43],[24.9,13.38,12.74],[27.87,12.49,12.48],[24.84,12.52,11.99],[24.54,12.56,12.44],[21.7,12.11,11.87],[23.5,12.21,12.2],[24.11,12.57,12.04],[24,12.08,12.11],[23.9,12.79,12.68],[25.02,12.44,12.35],[23.86,13.9,13.28],[24.2,13.24,12.58],[23.35,13.91,13.08],[24.12,12.2,12.15],[21.54,11.33,11.3],[19.77,10.89,10.86],[21.6,11.83,11.68],[22.15,12.47,12.14],[23.32,12.29,12.14],[24.41,12.36,12.42],[24.86,12.73,12.42],[25.29,13.2,13.06],[25.44,12.57,12.52],[24.39,14.13,13.72],[26.91,13.21,12.81],[25.47,12.38,12.54],[26.3,12.66,12.36],[25.61,14.75,13.69],[26.77,12.61,12.55],[24.67,12.41,12.28],[25.73,13.08,12.91],[24.35,13.29,12.65],[24.94,13.05,12.91],[23.92,13.91,12.5],[24.93,12.81,12.66],[25.47,12.38,12.2],[25.8,12.45,12.4],[25.23,12.27,12.27],[23.79,12.66,12.32],[22.05,12.63,12.42],[25.26,13.72,14.02],[23.86,11.91,11.88],[25.33,12.43,12.32],[23.11,12.47,11.91],[22.18,16.1,13.8],[22.3,12.5,12.31],[19.89,11.59,11.57],[18.06,10.56,10.55],[18.2,11.04,10.77],[18.56,10.84,10.68],[18.63,10.91,10.63],[19.39,11.34,11.31],[19.6,11.31,11.03],[19.89,11.77,11.42],[20.81,11.36,11.46],[19.37,11.3,11.12],[17.36,10.65,10.47],[21.54,12.37,12.17],[21.18,11.53,11.54],[23.84,12.51,12.21],[23.72,11.86,11.96],[22.36,12.18,11.95],[23.49,12.16,12.11],[24.27,13.66,13.02],[22.7,13.1,12.54],[22.14,12.45,12.24],[19.92,11.21,11.25],[16.88,12.97,12],[16.89,10.55,10.52],[16.06,12.52,11.62],[18.76,11.2,10.7],[23.49,12.19,12.19],[21.06,13.08,12.57],[19.36,12.63,12.1],[20.51,13.39,12.26],[20.48,12.34,12.19],[20.93,12.33,12.22],[19.4,11.86,11.86],[17.15,11.92,12.06]],"timeline":[[0.08,1.06,6.18,6.09,162.81],[0.25,3.5,7.44,7.31,135.31],[0.42,4.65,7.59,7.49,131.92],[0.58,6.21,8.2,8.2,122.08],[0.75,6.72,8.43,8.42,118.72],[0.92,7.14,8.92,8.8,112.49],[1.08,7.92,8.68,8.6,115.39],[1.25,8.51,8.78,8.61,114.17],[1.42,8.71,8.82,8.71,113.51],[1.58,8.83,8.92,8.84,112.27],[1.75,9.27,8.94,8.89,111.93],[1.92,9.12,8.97,8.84,111.61],[2.08,9.7,8.88,8.83,112.68],[2.25,10.15,8.83,8.83,113.25],[2.42,10.14,9.07,9,110.36],[2.58,9.94,9.14,9.09,109.54],[2.75,9.68,8.84,8.76,113.14],[2.92,9.16,8.84,8.86,113.32],[3.08,9.18,8.71,8.73,114.95],[3.25,9.06,8.69,8.73,115.02],[3.42,8.83,8.94,8.9,111.96],[3.58,9.59,8.93,8.99,111.98],[3.75,8.85,8.77,8.79,114.25],[3.92,7.67,8.47,8.42,118.09],[4.08,8.48,8.64,8.68,115.83],[4.25,8.43,8.73,8.7,114.65],[4.42,8.59,8.91,8.83,112.46],[4.58,9.92,8.9,8.89,112.44],[4.75,9.05,8.7,8.72,115.01],[4.92,8.87,8.62,8.63,116.09],[5.08,10.61,9.77,9.31,103.17],[5.25,14.64,9.88,9.72,101.27],[5.42,14.86,10.07,9.81,99.33],[5.58,12.99,9.83,9.52,101.8],[5.75,12.92,10.34,9.94,97.04],[5.92,11.73,9.79,9.52,102.29],[6.08,9.2,9.08,9,110.34],[6.25,9.13,9.38,9.18,106.94],[6.42,11.64,10.09,9.75,99.28],[6.58,11.36,9.97,9.72,100.51],[6.75,14.87,10.83,10.4,92.79],[6.92,16.84,10.41,10.3,96.09],[7.08,15.77,10.47,10.34,95.59],[7.25,17.23,11.23,10.91,89.22],[7.42,19.37,11.68,11.44,85.7],[7.58,20.43,12.01,11.83,83.34],[7.75,17.03,11,10.86,91.04],[7.92,19.44,11.73,11.48,85.59],[8.08,22.33,12.08,11.81,82.93],[8.25,20.83,11.96,11.76,83.78],[8.42,22.65,12.03,11.82,83.23],[8.58,23.34,12.29,12.04,81.58],[8.75,23.08,12.64,12.39,79.26],[8.92,21.9,12.11,11.98,82.68],[9.08,22.45,12.58,12.27,79.59],[9.25,23.62,12.71,12.51,78.78],[9.42,23.1,12.46,12.28,80.35],[9.58,25,12.31,12.13,81.28],[9.75,23.14,12.36,12.05,80.94],[9.92,23.61,12.67,12.43,79.04],[10.08,22.14,12.11,11.95,82.72],[10.25,22.68,12.39,12.17,80.78],[10.42,22.3,12.28,12.13,81.48],[10.58,22.71,12.85,12.54,78.07],[10.75,22.39,12.6,12.28,79.57],[10.92,21.79,12.39,12.14,80.84],[11.08,23.96,12.7,12.53,78.93],[11.25,22.44,12.09,11.86,82.92],[11.42,22.38,12.41,12.18,80.68],[11.58,22.74,12.28,12.1,81.56],[11.75,23.14,12.27,12.23,81.58],[11.92,22.4,12.12,11.97,82.61],[12.08,22.86,12.41,12.12,80.72],[12.25,22.31,12.3,12.05,81.36],[12.42,21.94,11.71,11.7,85.49],[12.58,18.33,11.09,10.88,90.28],[12.75,20.66,12.3,11.84,81.78],[12.92,20.8,11.98,11.71,83.71],[13.08,21.76,12.59,12.33,79.52],[13.25,22.52,12.5,12.18,80.12],[13.42,22.44,12.39,12.13,80.77],[13.58,21.69,12.42,12.3,80.59],[13.75,20.65,11.88,11.59,84.53],[13.92,21.26,12.18,11.84,82.65],[14.08,23.84,12.43,12.1,80.56],[14.25,22.73,12.36,12.1,81.04],[14.42,23.29,12.23,12.03,81.8],[14.58,24.06,12.63,12.47,79.34],[14.75,21.68,12.29,12.1,81.53],[14.92,21.15,11.95,11.69,83.81],[15.08,21.77,12.14,11.86,82.54],[15.25,24,12.62,12.37,79.47],[15.42,23.64,12.36,12.2,81.01],[15.58,21.86,12.24,11.94,82.04],[15.75,20.8,12.18,11.8,82.43],[15.92,25.27,13.22,12.96,76.05],[16.08,23.9,12.2,11.96,82.04],[16.25,23.69,12.4,12.31,80.69],[16.42,22.69,12.44,12.2,80.46],[16.58,21.42,11.9,11.59,84.49],[16.75,18.98,11.17,10.9,89.68],[16.92,22.49,12.17,12.05,82.43],[17.08,21.47,12.08,11.89,83.17],[17.25,23.7,12.58,12.5,79.64],[17.42,25.85,13.34,12.9,75.16],[17.58,24.66,12.29,12.15,81.48],[17.75,22.93,12.51,12.1,80.13],[17.92,23.83,12.71,12.52,78.91],[18.08,22.53,12.89,12.52,77.85],[18.25,24.81,13.63,13.05,73.46],[18.42,26.41,13.86,13.39,72.71],[18.58,25.79,12.73,12.3,78.67],[18.75,22.93,12.4,12.09,80.88],[18.92,23.61,12.41,12.19,80.69],[19.08,23.96,12.48,12.28,80.25],[19.25,24.6,12.92,12.58,77.53],[19.42,23.32,12.54,12.18,79.95],[19.58,21.95,11.87,11.68,84.59],[19.75,22.04,12.34,12.05,81.3],[19.92,23.67,12.86,12.65,77.86],[20.08,24.33,12.66,12.42,79.1],[20.25,24.83,12.83,12.62,78.01],[20.42,26.17,12.96,12.84,77.28],[20.58,25.38,12.88,12.55,77.67],[20.75,25.99,13.45,12.94,74.56],[20.92,24.84,13.04,12.97,76.97],[21.08,24.55,13.06,12.65,76.77],[21.25,25.15,13.34,13.15,75.51],[21.42,25.01,12.72,12.41,78.76],[21.58,23.7,12.34,12.2,81.1],[21.75,24.57,13.04,12.9,76.8],[21.92,23.56,12.71,12.28,78.94],[22.08,22.77,12.86,12.4,78.37],[22.25,20.54,11.52,11.51,86.98],[22.42,17.74,10.89,10.62,91.91],[22.58,18.73,11.39,11.02,88.24],[22.75,19.25,11.37,11,88.23],[22.92,20.37,11.78,11.37,85.2],[23.08,17.98,11.07,10.82,90.69],[23.25,21.68,12.14,11.87,82.51],[23.42,23.45,12.24,12.07,81.77],[23.58,22.37,12.43,12.12,80.62],[23.75,23,12.44,12.27,80.61],[23.92,19.36,11.44,11.27,87.64],[24.08,16.94,11.5,11.16,87.27],[24.25,18.92,12.01,11.62,83.48],[24.42,21.9,12.44,12.33,80.45],[24.58,19.52,12.41,12.09,80.69],[24.75,20.62,12.56,12.26,79.82],[24.92,18.25,12.38,12.2,80.95]]};
@@ -3052,9 +3493,21 @@
 
       var pPoolBoost = mode === "none" ? 1.0 : (mode === "peer" ? 1.06 : 1.18);
       var lamPPerCard = 0.543 * ttftScale * Math.pow(126235 / isl, 0.72) * pPoolBoost;
-      var bdBySlo = Math.max(2, Math.min(47, (tpotMs - TPOT_DATA.fitP50.intercept) / TPOT_DATA.fitP50.slope));
-      var bdBase = Math.max(2, (11.75 - TPOT_DATA.fitP50.intercept) / TPOT_DATA.fitP50.slope);
-      var lamDPerCard = 0.407 * (bdBySlo / bdBase) * (11.75 / tpotMs) * (961.1 / osl) * Math.pow(lenScale, 0.22);
+      var dCs = CALIB_DATA.decode.curves;
+      var iLo = 0, iHi = dCs.length - 1;
+      for (var ci = 0; ci < dCs.length - 1; ci++) {
+        if (avgLen >= dCs[ci].L && avgLen <= dCs[ci + 1].L) { iLo = ci; iHi = ci + 1; break; }
+      }
+      if (avgLen > dCs[dCs.length - 1].L) { iLo = dCs.length - 1; iHi = dCs.length - 1; }
+      var wL = (iHi === iLo) ? 0 : Math.max(0, Math.min(1, (avgLen - dCs[iLo].L) / (dCs[iHi].L - dCs[iLo].L)));
+      var t0Cal = dCs[iLo].t0 * (1 - wL) + dCs[iHi].t0 * wL;
+      var kCal = dCs[iLo].k * (1 - wL) + dCs[iHi].k * wL;
+      var alphaSim = Math.abs(curAlpha - 1.0) < 0.01 ? 2.2 : curAlpha;
+      var bdBySlo = Math.max(2, Math.min(47, (tpotMs * alphaSim - t0Cal) / kCal));
+      var bdByKv = Math.max(2, Math.floor(230.39 / kvPerReq));
+      var bdEff = Math.min(bdBySlo, bdByKv);
+      var bdBase = Math.max(2, (11.75 * 2.2 - 13.187) / 0.6102);
+      var lamDPerCard = 0.407 * (bdEff / bdBase) * (11.75 / tpotMs) * (961.1 / osl);
 
       var ratio = lamDPerCard / lamPPerCard; // G_P / G_D
       var rawGP = cards * (ratio / (1 + ratio));
