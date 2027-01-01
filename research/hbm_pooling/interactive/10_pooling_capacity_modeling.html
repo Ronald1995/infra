@@ -129,6 +129,22 @@
   sub { bottom: -0.22em; }
   .m-fallback { font-family: "Cambria Math", "STIX Two Math", Georgia, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14.5px; letter-spacing: 0.01em; }
   .formula-desc { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+  .formula-summary { margin: 8px 0 0; font-size: 12.8px; color: var(--text); line-height: 1.6; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 0 7px 7px 0; padding: 8px 11px; }
+  .fb-tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 999px; margin-right: 7px; vertical-align: 1px; }
+  .formula-params { margin-top: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+  .formula-params-head { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+  .formula-params ul { list-style: none; margin: 0; padding: 0; }
+  .formula-params li { display: grid; grid-template-columns: minmax(118px, auto) 1fr; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: 12.4px; line-height: 1.55; }
+  .formula-params li:last-child { border-bottom: none; padding-bottom: 0; }
+  .formula-params .p-sym { font-family: "Cambria Math", "STIX Two Math", Georgia, ui-monospace, SFMono-Regular, Consolas, sans-serif; font-weight: 700; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 7px; white-space: nowrap; justify-self: start; font-size: 12.2px; }
+  .formula-params .p-desc { color: var(--muted); }
+  @media (max-width: 600px) { .formula-params li { grid-template-columns: 1fr; gap: 2px; } }
+  .formula-calib { margin-top: 10px; background: var(--cyan-soft); border: 1px solid var(--cyan); border-left: 3.5px solid var(--cyan); border-radius: 8px; padding: 10px 13px; }
+  .formula-calib-head { font-size: 12.5px; font-weight: 700; color: var(--cyan); margin: 0 0 6px; }
+  .formula-calib ol { margin: 0; padding-left: 18px; }
+  .formula-calib li { font-size: 12.4px; color: var(--text); line-height: 1.6; margin-bottom: 5px; }
+  .formula-calib li:last-child { margin-bottom: 0; }
+  .formula-calib li strong { color: var(--text); }
 
   .tbl-title { margin: 12px 0 6px; font-size: 13.5px; font-weight: 700; }
   .tbl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
@@ -592,50 +608,344 @@
         {
           "subtitle": "Decode 基础曲线：并发请求数与单 token 生成时间",
           "formula": "L̄ = (ISL̄ + (ISL̄ + OSL̄)) / 2 = ISL̄ + OSL̄ / 2；T_TPOT(B_D, L̄) = T_step(B_D, L̄) / α ≈ T_0(L̄) + k_D(L̄) · B_D",
-          "desc": "L̄ 为 Decode 阶段的平均上下文长度（进入解码时长度约为 ISL̄，生成结束时增长至 ISL̄ + OSL̄，按解码过程中上下文长度近似匀速增长取首尾均值 ISL̄ + OSL̄ / 2）。B_D 为单个 DP 单元的并发请求数，T_step 为单步执行时间，α 为考虑投机解码的输出 token 折算系数。T_0(L̄) 表示给定上下文长度下的时间截距，k_D(L̄) 表示并发请求数增加带来的边际时间开销。上述近似公式假设在给定上下文长度下，单步执行时间与 Batch size 呈线性相关，具体关系应以离线实测标定曲线为准。固定上下文长度并扫描并发请求数，在目标工作区间内拟合曲线。",
-          "latex": "\\bar{L} = \\frac{\\overline{\\mathrm{ISL}} + (\\overline{\\mathrm{ISL}} + \\overline{\\mathrm{OSL}})}{2} = \\overline{\\mathrm{ISL}} + \\frac{\\overline{\\mathrm{OSL}}}{2} \\\\[4pt] T_{\\mathrm{TPOT}}(B_D, \\bar{L}) = \\frac{T_{\\mathrm{step}}(B_D, \\bar{L})}{\\alpha} \\approx T_0(\\bar{L}) + k_D(\\bar{L}) \\cdot B_D"
+          "latex": "\\bar{L} = \\frac{\\overline{\\mathrm{ISL}} + (\\overline{\\mathrm{ISL}} + \\overline{\\mathrm{OSL}})}{2} = \\overline{\\mathrm{ISL}} + \\frac{\\overline{\\mathrm{OSL}}}{2} \\\\[4pt] T_{\\mathrm{TPOT}}(B_D, \\bar{L}) = \\frac{T_{\\mathrm{step}}(B_D, \\bar{L})}{\\alpha} \\approx T_0(\\bar{L}) + k_D(\\bar{L}) \\cdot B_D",
+          "summary": "Decode 阶段的上下文长度从 ISL̄ 增长至 ISL̄ + OSL̄，假设解码过程中上下文长度近似匀速增长，取首尾均值 L̄ = ISL̄ + OSL̄ / 2。将单步执行时间 T_step 除以考虑投机解码的输出 token 折算系数 α，得到单 token 生成时间 T_TPOT。近似公式假设在给定上下文长度下，单步执行时间与 Batch size 呈线性相关，需固定上下文长度并扫描并发请求数，在目标工作区间内拟合曲线，具体关系以离线实测标定曲线为准。",
+          "params": [
+            {
+              "sym": "L̄",
+              "meaning": "Decode 阶段的平均上下文长度，按解码起始与结束时的上下文长度取算术平均值，单位为 token。"
+            },
+            {
+              "sym": "ISL̄",
+              "meaning": "单个请求的平均输入长度，单位为 token/req。"
+            },
+            {
+              "sym": "OSL̄",
+              "meaning": "单个请求的平均输出长度，单位为 token/req。"
+            },
+            {
+              "sym": "T_TPOT(B_D, L̄)",
+              "meaning": "给定并发请求数与平均上下文长度时，单个请求平均生成一个有效输出 token 所需的时间，单位为 ms/token。"
+            },
+            {
+              "sym": "B_D",
+              "meaning": "单个 Decode DP 单元在同一解码批次中处理的并发请求数，单位为 req/DP。"
+            },
+            {
+              "sym": "T_step(B_D, L̄)",
+              "meaning": "给定并发请求数与平均上下文长度时，单个 Decode DP 单元完成一次解码迭代的执行时间，单位为 ms/step。"
+            },
+            {
+              "sym": "α",
+              "meaning": "考虑投机解码的输出 token 折算系数，按单个请求每个解码步平均产生的有效输出 token 数统计，单位为 token/step。"
+            },
+            {
+              "sym": "T_0(L̄)",
+              "meaning": "给定平均上下文长度时，单 token 生成时间关于并发请求数的线性拟合截距，单位为 ms/token。"
+            },
+            {
+              "sym": "k_D(L̄)",
+              "meaning": "给定平均上下文长度时，单个 DP 单元每增加一个并发请求所带来的单 token 生成时间增量，单位为 ms/(token·req)。"
+            }
+          ],
+          "calibration": {
+            "title": "离线标定实验方法",
+            "steps": [
+              {
+                "label": "单 DP 环境隔离与输入构造",
+                "detail": "固定模型、TP4×PP1 拓扑、投机解码配置及调度参数，仅保留单个 Decode DP 单元参与测试。预先完成输入前缀的 KV 构建与加载，屏蔽 Prefill 计算及传输干扰。使用定长前缀构造相同初始上下文长度的请求，通过短窗口采样或重复恢复初始 KV 状态，使测量窗口内的上下文长度保持在目标档位附近。"
+              },
+              {
+                "label": "二维扫参矩阵",
+                "detail": "将上下文长度 L 固定为 16K/32K/64K/128K/160K/256K 等档位，在每档长度下从低到高扫描单 DP 并发请求数 B_D，按 1→4→8→16→24→32 逐步增加，直至触及 KV HBM 容量上限或 TPOT 超标。在接近约束边界的区间加密采样，记录各测点的实际上下文长度、并发请求数及 KV HBM 占用量。"
+              },
+              {
+                "label": "关键指标与 α 采集",
+                "detail": "完成预热后，在稳定窗口内逐步记录单步迭代时间 T_step 及每个请求每步有效接受的输出 token 数。按请求维度累计有效输出 token 总数与解码总步数，实测标定 α = 有效输出 token 总数 / 解码总步数，批量汇总时将各请求参与的解码步数分别计入分母。同时采集 ITL 与 TPOT 的 Avg、P50、P90、P99，核对 T_step / α 与实测平均 TPOT 的一致性。"
+              },
+              {
+                "label": "曲线拟合与线性区校验",
+                "detail": "绘制各 L 档位下的 TPOT-B_D 实测曲线，在目标工作区间内拟合 T_0(L̄) 与 k_D(L̄)，检查拟合优度 R² 及各测点残差。结合访存带宽、算力利用率与曲线斜率变化，识别从访存受限转向算力受限的非线性拐点。依据实测曲线读取满足 TPOT ≤ 12.5 ms 的最大并发请求数 B_{D,SLO}，避免使用线性拟合结果向区间外推算。"
+              }
+            ]
+          }
         },
         {
           "subtitle": "Decode 并发上限：TPOT 与 KV HBM 双重约束",
           "formula": "B_{D,SLO} = max{B_D | T_TPOT(B_D, L̄) ≤ 12.5 ms}；B_D^max = min(B_{D,SLO}, ⌊M_{D,KV} / (L̄ · s_KV)⌋)",
-          "desc": "B_{D,SLO} 为满足 TPOT 约束的最大并发请求数。容量项使用 D 侧单 token KV 占用，按平均上下文长度估算单个 DP 单元可容纳的请求数。实际可用并发请求数取时延上限与容量上限中的较小值。",
-          "latex": "B_{D,\\mathrm{SLO}} = \\max\\left\\{B_D \\;\\middle|\\; T_{\\mathrm{TPOT}}(B_D, \\bar{L}) \\le 12.5\\text{ ms}\\right\\}, \\qquad B_D^{\\max} = \\min\\!\\left(B_{D,\\mathrm{SLO}},\\; \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}}} \\right\\rfloor\\right)"
+          "latex": "B_{D,\\mathrm{SLO}} = \\max\\left\\{B_D \\;\\middle|\\; T_{\\mathrm{TPOT}}(B_D, \\bar{L}) \\le 12.5\\text{ ms}\\right\\}, \\qquad B_D^{\\max} = \\min\\!\\left(B_{D,\\mathrm{SLO}},\\; \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}}} \\right\\rfloor\\right)",
+          "summary": "在给定平均上下文长度 L̄ 下，从 Decode 实测曲线中读取满足 TPOT ≤ 12.5 ms 的最大并发请求数 B_{D,SLO}。使用 D 侧单 token KV 占用估算单个请求的 KV 容量需求，将单个 DP 单元的可用 KV HBM 容量除以该需求并向下取整，得到容量上限。实际可用并发请求数 B_D^max 取时延上限与容量上限中的较小值。",
+          "params": [
+            {
+              "sym": "B_{D,SLO}",
+              "meaning": "给定平均上下文长度时，满足 TPOT ≤ 12.5 ms 时延约束的单 DP 最大并发请求数，单位为 req/DP。"
+            },
+            {
+              "sym": "B_D",
+              "meaning": "单个 Decode DP 单元的并发请求数，单位为 req/DP。"
+            },
+            {
+              "sym": "T_TPOT(B_D, L̄)",
+              "meaning": "给定并发请求数与平均上下文长度时的单 token 生成时间，单位为 ms/token。"
+            },
+            {
+              "sym": "L̄",
+              "meaning": "Decode 阶段的平均上下文长度，用于估算单个请求的 KV 驻留量，单位为 token。"
+            },
+            {
+              "sym": "M_{D,KV}",
+              "meaning": "单个 Decode DP 单元可用于存储请求 KV 的 HBM 容量，扣除模型权重、计算工作区及其他预留空间，单位为 byte 或 GiB。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "D 侧每个 token 对应的 KV 存储占用，按单个 DP 单元的容量统计口径计算，单位为 byte/token 或 GiB/token。"
+            },
+            {
+              "sym": "B_D^max",
+              "meaning": "同时满足 TPOT 时延约束和 KV HBM 容量约束的单 DP 最大可用并发请求数，单位为 req/DP。"
+            }
+          ]
         },
         {
           "subtitle": "Decode 输出吞吐与请求吞吐",
           "formula": "Θ_D = B_D^max / T_TPOT(B_D^max)；λ_D = Θ_D / OSL̄",
-          "desc": "Θ_D 表示单个 DP 单元在目标并发下的输出吞吐，计算时将 TPOT 统一换算为秒。以平均输出长度 OSL̄ 将输出吞吐折算为请求吞吐 λ_D，作为 PD 配比求解的 Decode 侧输入。",
-          "latex": "\\Theta_D = \\frac{B_D^{\\max}}{T_{\\mathrm{TPOT}}(B_D^{\\max})}, \\qquad \\lambda_D = \\frac{\\Theta_D}{\\overline{\\mathrm{OSL}}}"
+          "latex": "\\Theta_D = \\frac{B_D^{\\max}}{T_{\\mathrm{TPOT}}(B_D^{\\max})}, \\qquad \\lambda_D = \\frac{\\Theta_D}{\\overline{\\mathrm{OSL}}}",
+          "summary": "在目标并发请求数 B_D^max 下，将 TPOT 从毫秒除以 1000 换算为秒，再用并发请求数除以单 token 生成时间，得到单个 DP 单元的输出吞吐 Θ_D。将输出吞吐除以平均输出长度 OSL̄，折算为请求吞吐 λ_D，作为 PD 配比求解的 Decode 侧输入。",
+          "params": [
+            {
+              "sym": "Θ_D",
+              "meaning": "单个 Decode DP 单元在目标并发请求数下每秒生成的有效输出 token 数，单位为 tok/s。"
+            },
+            {
+              "sym": "B_D^max",
+              "meaning": "同时满足 TPOT 时延约束和 KV HBM 容量约束的单 DP 最大可用并发请求数，单位为 req/DP。"
+            },
+            {
+              "sym": "T_TPOT(B_D^max)",
+              "meaning": "给定平均上下文长度时，目标并发请求数对应的单 token 生成时间，计算吞吐前统一换算为 s/token。"
+            },
+            {
+              "sym": "OSL̄",
+              "meaning": "单个请求的平均输出长度，单位为 token/req。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode DP 单元在目标并发请求数下可支撑的请求吞吐，单位为 req/s。"
+            }
+          ]
         },
         {
           "subtitle": "Prefill 基础曲线：缓存命中结构与单请求服务时间",
           "formula": "m = 1 - h_total；h_ext = h_total - h_local；S_P = (ISL̄ · m) / C_P + (ISL̄ · h_ext · s_KV) / BW_load + (ISL̄ · s_KV) / BW_{P→D} + t_sched",
-          "desc": "在命中率采用相同统计口径且本地命中包含于总命中的条件下，m 为未命中比例，h_ext 为外部缓存命中比例。C_P 为有效 Prefill 计算吞吐，BW_load 为外部 KV 有效加载带宽，BW_{P→D} 为 P 至 D 的有效传输带宽，t_sched 为调度开销。各项按计算、外部加载、传输及调度的耗时相加建立初始模型，离线标定时需核实执行重叠程度。",
-          "latex": "m = 1 - h_{\\mathrm{total}}, \\quad h_{\\mathrm{ext}} = h_{\\mathrm{total}} - h_{\\mathrm{local}} \\\\[4pt] S_P = \\frac{\\overline{\\mathrm{ISL}} \\cdot m}{C_P} + \\frac{\\overline{\\mathrm{ISL}} \\cdot h_{\\mathrm{ext}} \\cdot s_{\\mathrm{KV}}}{BW_{\\mathrm{load}}} + \\frac{\\overline{\\mathrm{ISL}} \\cdot s_{\\mathrm{KV}}}{BW_{P\\to D}} + t_{\\mathrm{sched}}"
+          "latex": "m = 1 - h_{\\mathrm{total}}, \\quad h_{\\mathrm{ext}} = h_{\\mathrm{total}} - h_{\\mathrm{local}} \\\\[4pt] S_P = \\frac{\\overline{\\mathrm{ISL}} \\cdot m}{C_P} + \\frac{\\overline{\\mathrm{ISL}} \\cdot h_{\\mathrm{ext}} \\cdot s_{\\mathrm{KV}}}{BW_{\\mathrm{load}}} + \\frac{\\overline{\\mathrm{ISL}} \\cdot s_{\\mathrm{KV}}}{BW_{P\\to D}} + t_{\\mathrm{sched}}",
+          "summary": "在各项命中率采用相同统计口径且本地命中包含于总命中的条件下，由 m = 1 - h_total 计算未命中比例，由 h_ext = h_total - h_local 计算外部缓存命中比例。将未命中输入 token 数除以有效计算吞吐，将外部命中及完整输入对应的 KV 数据量分别除以有效加载带宽和 P→D 有效传输带宽，再加上固定调度开销，按四项耗时累加建立以秒计的单请求服务时间初始模型。离线标定时需核实外部加载与计算、通信与计算的实际重叠程度，并据此修正等效服务时间。",
+          "params": [
+            {
+              "sym": "m",
+              "meaning": "输入 token 中未命中缓存、需要执行 Prefill 计算的比例，取值范围为 0～1。"
+            },
+            {
+              "sym": "h_total",
+              "meaning": "输入 token 在全部缓存层级中的总命中比例，按去重后的命中 token 数统计，取值范围为 0～1。"
+            },
+            {
+              "sym": "h_ext",
+              "meaning": "输入 token 中命中外部缓存且需要加载 KV 的比例，等于总命中比例减去本地命中比例，取值范围为 0～1。"
+            },
+            {
+              "sym": "h_local",
+              "meaning": "输入 token 中命中当前 Prefill 实例本地可直接复用缓存的比例，与 h_total 采用相同分母，满足 0 ≤ h_local ≤ h_total。"
+            },
+            {
+              "sym": "S_P",
+              "meaning": "单个 Prefill 实例处理一个请求的平均服务时间，包含未命中计算、外部 KV 加载、P→D 传输及固定调度开销，不含排队等待时间，单位为 s/req。"
+            },
+            {
+              "sym": "ISL̄",
+              "meaning": "单个请求的平均输入长度，单位为 token/req。"
+            },
+            {
+              "sym": "C_P",
+              "meaning": "单个 Prefill 实例对未命中输入 token 的有效计算吞吐，单位为 tok/s。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "每个输入 token 对应的 KV 数据量，按实际加载与传输的数据格式及分片口径统计，单位为 byte/token。"
+            },
+            {
+              "sym": "BW_load",
+              "meaning": "外部缓存向当前 Prefill 实例加载 KV 的有效带宽，按实际加载数据量除以加载耗时计算，单位为 byte/s。"
+            },
+            {
+              "sym": "BW_{P→D}",
+              "meaning": "Prefill 实例向 Decode 实例传输 KV 的有效带宽，按实际传输数据量除以传输耗时计算，单位为 byte/s。"
+            },
+            {
+              "sym": "t_sched",
+              "meaning": "单个请求在调度、执行启动及阶段交接过程中产生的固定时间开销，剔除排队等待及已单独计量的计算和传输耗时，单位为 s/req。"
+            }
+          ],
+          "calibration": {
+            "title": "离线标定实验方法",
+            "steps": [
+              {
+                "label": "单 P 环境固定",
+                "detail": "固定单个 8 卡 TP4×PP2 Prefill 实例、模型、KV 数据格式及 Chunked Prefill 配置，保持分块大小与调度策略一致。统一按输入 token 数统计命中率，逐请求记录输入总量、本地命中量、外部命中量及未命中量，检查各层重复命中的去重结果，确保本地命中包含于总命中。"
+              },
+              {
+                "label": "纯计算吞吐 C_P 标定",
+                "detail": "关闭外部缓存并清除本地可复用前缀，令 h_total = 0 且 m = 1，屏蔽 P→D 发送。按 4K→128K 扫描未命中输入长度，预热后重复测量纯 Prefill 计算耗时，按未命中输入 token 数除以计算耗时得到各测点的有效 C_P。拟合 C_P 随未命中长度变化的曲线，记录长序列注意力计算耗时的非线性增长。"
+              },
+              {
+                "label": "外部加载带宽 BW_load 标定",
+                "detail": "将定长前缀预热至目标缓存层级，清除当前实例本地可直接复用的 KV，分别隔离本地 Host DRAM、共享 L2 DRAM、Peer-L1 对端 HBM 三条加载路径。令 m ≈ 0、h_ext ≈ 1，扫描前缀长度与并发加载数，记录各路径实际加载字节数及加载起止时间。按加载数据量除以耗时计算各路径的有效 BW_load，检查带宽随并发加载数增加而趋于饱和的区间。"
+              },
+              {
+                "label": "P→D 传输带宽 BW_{P→D} 与调度开销 t_sched 标定",
+                "detail": "固定上下文长度，独立测量 Prefill 完成态 KV 发送至 D 实例的耗时，按实际传输字节数除以传输耗时计算 BW_{P→D}。分别测试串行发送与流水执行，记录完整传输耗时及被流水掩盖后的实际新增耗时。在极短输入、轻载条件下记录入队、调度、首步启动与阶段交接时间戳，扣除排队等待、计算及传输耗时，提取固定调度开销 t_sched。"
+              },
+              {
+                "label": "混合命中端到端回测与重叠校准",
+                "detail": "构造 h_total = 0%/50%/80%/95% 等多档真实混合命中场景，在各档位下调整本地命中与外部命中的占比，记录各层实际命中量及端到端服务时间 S_P。将实测 S_P 与未命中计算、外部加载、P→D 传输及固定调度四项相加的预测值对比，结合执行时间线识别计算、加载与传输的重叠比例。修正等效服务时间曲线，并使用独立请求样本校验预测误差。"
+              }
+            ]
+          }
         },
         {
           "subtitle": "Prefill 排队模型：请求负载与首 token 延迟",
           "formula": "G/G/1：TTFT̄ = W_q + S_P ≈ S_P · (1 + ρ_P / (1 - ρ_P) · (C_a² + C_s²) / 2) ≤ 5 s",
-          "desc": "将单个 Prefill 实例近似为等效单服务台。W_q 为平均排队等待时间，ρ_P 为实例利用率，C_a² 和 C_s² 分别为请求到达间隔与服务时间的平方变异系数。通过扫描请求到达率，标定平均 TTFT 随利用率变化的曲线。该近似用于均值建模，尾延迟需要单独测量。",
-          "latex": "\\overline{\\mathrm{TTFT}} = W_q + S_P \\approx S_P \\left(1 + \\frac{\\rho_P}{1 - \\rho_P} \\cdot \\frac{C_a^2 + C_s^2}{2}\\right) \\le 5\\text{ s}"
+          "latex": "\\overline{\\mathrm{TTFT}} = W_q + S_P \\approx S_P \\left(1 + \\frac{\\rho_P}{1 - \\rho_P} \\cdot \\frac{C_a^2 + C_s^2}{2}\\right) \\le 5\\text{ s}",
+          "summary": "将单个 Prefill 实例近似为 G/G/1 等效单服务台，平均首 token 延迟 TTFT̄ 等于平均排队等待时间 W_q 与平均服务时间 S_P 之和。利用实例利用率、请求到达间隔及服务时间的平方变异系数估算平均排队等待时间，通过扫描请求到达率标定 TTFT̄ 随利用率变化的曲线，并检查 TTFT̄ ≤ 5 s 的约束。该近似用于均值建模，尾延迟需要单独测量。",
+          "params": [
+            {
+              "sym": "G/G/1",
+              "meaning": "请求到达间隔和服务时间均服从一般分布、具有一个等效服务台的排队模型。"
+            },
+            {
+              "sym": "TTFT̄",
+              "meaning": "请求从到达到获得首个输出 token 的平均延迟，单位为 s，目标上限为 5 s。"
+            },
+            {
+              "sym": "W_q",
+              "meaning": "请求到达后至开始接受服务前的平均排队等待时间，单位为 s。"
+            },
+            {
+              "sym": "S_P",
+              "meaning": "单个 Prefill 实例处理一个请求的平均服务时间，不含排队等待时间，单位为 s/req。"
+            },
+            {
+              "sym": "ρ_P",
+              "meaning": "单个 Prefill 实例的利用率，按请求到达率与平均服务时间的乘积估算，无量纲，稳态排队模型要求 0 ≤ ρ_P < 1。"
+            },
+            {
+              "sym": "C_a²",
+              "meaning": "请求到达间隔的平方变异系数，等于到达间隔的方差除以其均值的平方，用于衡量请求到达过程的波动程度，无量纲。"
+            },
+            {
+              "sym": "C_s²",
+              "meaning": "请求服务时间的平方变异系数，等于服务时间的方差除以其均值的平方，用于衡量服务时间的波动程度，无量纲。"
+            }
+          ]
         },
         {
           "subtitle": "Prefill 安全利用率与请求吞吐",
           "formula": "ρ_P^max ≈ 0.55–0.70；λ_P = ρ_P^max / S_P",
-          "desc": "将安全利用率区间作为初始建模输入，结合到达过程、服务时间波动与 TTFT 实测曲线确定工作点。λ_P 为单个 P 实例在对应安全利用率下可持续支撑的请求吞吐，S_P 以秒计。",
-          "latex": "\\rho_P^{\\max} \\approx 0.55\\text{--}0.70, \\qquad \\lambda_P = \\frac{\\rho_P^{\\max}}{S_P}"
+          "latex": "\\rho_P^{\\max} \\approx 0.55\\text{--}0.70, \\qquad \\lambda_P = \\frac{\\rho_P^{\\max}}{S_P}",
+          "summary": "将 ρ_P^max ≈ 0.55–0.70 作为安全利用率的初始建模区间，结合请求到达过程、服务时间波动及 TTFT 实测曲线确定满足时延约束的工作点。将选定的安全利用率除以按秒计的平均服务时间 S_P，得到单个 P 实例可持续支撑的请求吞吐 λ_P。",
+          "params": [
+            {
+              "sym": "ρ_P^max",
+              "meaning": "满足首 token 延迟约束时选定的单个 Prefill 实例安全利用率上限，初始估算区间为 0.55–0.70，即 55%～70%，最终取值由实测曲线确定。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例在对应安全利用率下可持续支撑的请求吞吐，单位为 req/s。"
+            },
+            {
+              "sym": "S_P",
+              "meaning": "目标输入长度与缓存命中结构下的单请求平均服务时间，单位为 s/req。"
+            }
+          ]
         },
         {
           "subtitle": "KV Cache 池容量与命中结构",
           "formula": "M_{KV,req} ≈ L̄ · s_KV；B_{D,KV} = ⌊M_{D,KV} / M_{KV,req}⌋；ρ_DRAM = M_{DRAM,used} / M_DRAM",
-          "desc": "D 侧 HBM 主要约束运行请求的 KV 驻留容量。P 侧 HBM、共享 DRAM 与 SSD 的容量共同影响多轮请求的缓存复用及外部加载开销。分层容量规划需结合各层实际驻留量、缓存重复存储、会话复用距离及淘汰行为，分别评估容量变化对命中率和服务时间的影响。",
-          "latex": "M_{\\mathrm{KV,req}} \\approx \\bar{L} \\cdot s_{\\mathrm{KV}}, \\qquad B_{D,\\mathrm{KV}} = \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{M_{\\mathrm{KV,req}}} \\right\\rfloor, \\qquad \\rho_{\\mathrm{DRAM}} = \\frac{M_{\\mathrm{DRAM,used}}}{M_{\\mathrm{DRAM}}}"
+          "latex": "M_{\\mathrm{KV,req}} \\approx \\bar{L} \\cdot s_{\\mathrm{KV}}, \\qquad B_{D,\\mathrm{KV}} = \\left\\lfloor \\frac{M_{D,\\mathrm{KV}}}{M_{\\mathrm{KV,req}}} \\right\\rfloor, \\qquad \\rho_{\\mathrm{DRAM}} = \\frac{M_{\\mathrm{DRAM,used}}}{M_{\\mathrm{DRAM}}}",
+          "summary": "将平均上下文长度 L̄ 乘以单 token KV 占用 s_KV，估算单个请求的 KV 驻留量，再将 D 侧单 DP 可用 KV HBM 容量除以单请求驻留量并向下取整，得到容量约束下的最大并发请求数。D 侧 HBM 主要约束正在执行的请求的 KV 驻留容量，P 侧 HBM、共享 DRAM 与 SSD 的容量共同影响多轮请求的缓存复用及外部加载开销，DRAM 使用率按实际占用量除以总容量计算。分层容量规划需结合各层实际驻留量、缓存重复存储、会话复用距离及淘汰行为，分别评估容量变化对命中率和服务时间的影响。",
+          "params": [
+            {
+              "sym": "M_{KV,req}",
+              "meaning": "单个请求在 Decode 阶段的平均 KV 驻留容量，按平均上下文长度估算，单位为 byte/req 或 GiB/req。"
+            },
+            {
+              "sym": "L̄",
+              "meaning": "Decode 阶段的平均上下文长度，单位为 token。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "D 侧每个 token 对应的 KV 存储占用，单位为 byte/token 或 GiB/token。"
+            },
+            {
+              "sym": "B_{D,KV}",
+              "meaning": "仅考虑 KV HBM 容量约束时，单个 Decode DP 单元可容纳的最大并发请求数，单位为 req/DP。"
+            },
+            {
+              "sym": "M_{D,KV}",
+              "meaning": "单个 Decode DP 单元可用于请求 KV 驻留的 HBM 容量，与单请求 KV 驻留量采用相同的容量单位及分片口径，单位为 byte 或 GiB。"
+            },
+            {
+              "sym": "ρ_DRAM",
+              "meaning": "共享 DRAM 缓存池的容量使用率，等于实际占用量与总容量之比，可按小数或百分比表示。"
+            },
+            {
+              "sym": "M_{DRAM,used}",
+              "meaning": "共享 DRAM 缓存池中实际已占用的存储容量，单位为 byte 或 GiB。"
+            },
+            {
+              "sym": "M_DRAM",
+              "meaning": "共享 DRAM 缓存池的总容量，与实际占用量采用相同的统计范围及容量单位，单位为 byte 或 GiB。"
+            }
+          ]
         },
         {
           "subtitle": "56 卡基线单点验算",
           "formula": "λ_D ≈ 1.63 req/s；Θ_D ≈ 1,565.5 tok/s；⌊230.39 / 4.89⌋ ≈ 47 并发/DP；d_running ≈ 18.35 req/DP；λ_P ≈ 4.34 req/s；TTFT Avg ≈ 4.59 s",
-          "desc": "按 8 个 D 侧 DP 单元和 3 个 P 实例分摊集群实测吞吐。单 DP 的 KV 容量最多可支持约 47 个并发请求，受 TPOT 约束的稳态并发请求数均值约为 18.35 req/DP。稳态并发请求数均值与容量上限采用不同口径，前者仍需结合并发请求数扫描确定其与 SLO 边界的关系。",
-          "latex": "\\lambda_D \\approx 1.63\\text{ req/s}, \\quad \\Theta_D \\approx 1{,}565.5\\text{ tok/s}, \\quad \\left\\lfloor\\frac{230.39}{4.89}\\right\\rfloor \\approx 47\\text{ req/DP}, \\quad d_{\\mathrm{running}} \\approx 18.35\\text{ req/DP} \\\\[4pt] \\lambda_P \\approx 4.34\\text{ req/s}, \\qquad \\mathrm{TTFT\\ Avg} \\approx 4.59\\text{ s}"
+          "latex": "\\lambda_D \\approx 1.63\\text{ req/s}, \\quad \\Theta_D \\approx 1{,}565.5\\text{ tok/s}, \\quad \\left\\lfloor\\frac{230.39}{4.89}\\right\\rfloor \\approx 47\\text{ req/DP}, \\quad d_{\\mathrm{running}} \\approx 18.35\\text{ req/DP} \\\\[4pt] \\lambda_P \\approx 4.34\\text{ req/s}, \\qquad \\mathrm{TTFT\\ Avg} \\approx 4.59\\text{ s}",
+          "summary": "56 卡基线按 8 个 D 侧 DP 单元和 3 个 P 实例分摊集群实测吞吐，得到单 DP 的 λ_D ≈ 1.63 req/s、Θ_D ≈ 1,565.5 tok/s，单 P 实例的 λ_P ≈ 4.34 req/s，实测 TTFT Avg ≈ 4.59 s。按 ⌊230.39 / 4.89⌋ ≈ 47 验算，单 DP 的 KV 容量最多可支持约 47 个并发请求，受 TPOT 约束的稳态并发请求数均值约为 18.35 req/DP。稳态并发请求数均值与容量上限采用不同统计口径，仍需通过并发请求数扫描确定该稳态工作点与 SLO 边界的关系。",
+          "params": [
+            {
+              "sym": "λ_D",
+              "meaning": "集群实测请求吞吐按 8 个 D 侧 DP 单元平均分摊后的单 DP 请求吞吐，约为 1.63 req/s。"
+            },
+            {
+              "sym": "Θ_D",
+              "meaning": "集群实测有效输出 token 吞吐按 8 个 D 侧 DP 单元平均分摊后的单 DP 输出吞吐，约为 1,565.5 tok/s。"
+            },
+            {
+              "sym": "M_{D,KV}",
+              "meaning": "基线验算采用的单 DP 可用 KV HBM 容量，数值为 230.39，与单请求 KV 驻留量采用相同容量单位。"
+            },
+            {
+              "sym": "M_{KV,req}",
+              "meaning": "基线验算采用的单请求平均 KV 驻留量，数值为 4.89，与单 DP 可用 KV HBM 容量采用相同容量单位。"
+            },
+            {
+              "sym": "B_{D,KV}",
+              "meaning": "单 DP 在 KV HBM 容量约束下可支持的最大并发请求数，按 ⌊230.39 / 4.89⌋ 计算，约为 47 req/DP。"
+            },
+            {
+              "sym": "d_running",
+              "meaning": "基线稳态测量窗口内，受 TPOT 约束的单 DP 并发请求数均值，约为 18.35 req/DP，尚需通过扫参确定其与 SLO 边界的关系。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "集群实测请求吞吐按 3 个 P 实例平均分摊后的单实例请求吞吐，约为 4.34 req/s。"
+            },
+            {
+              "sym": "TTFT Avg",
+              "meaning": "56 卡基线实测的平均首 token 延迟，约为 4.59 s，满足平均首 token 延迟不超过 5 s 的约束。"
+            }
+          ]
         }
       ],
       "table": {
@@ -780,50 +1090,322 @@
         {
           "subtitle": "请求流量平衡与实例配比",
           "formula": "N_P · λ_P = N_D · λ_D ⇒ N_P / N_D = λ_D / λ_P",
-          "desc": "N_P 为 Prefill 实例数，N_D 为 Decode DP 单元数。当两侧分别运行在满足 SLO 的可持续吞吐边界时，按请求处理能力平衡求解实例配比。基线中的 1 个 Decode 实例包含 8 个 DP 单元。",
-          "latex": "N_P \\cdot \\lambda_P = N_D \\cdot \\lambda_D \\;\\Longrightarrow\\; \\frac{N_P}{N_D} = \\frac{\\lambda_D}{\\lambda_P}"
+          "latex": "N_P \\cdot \\lambda_P = N_D \\cdot \\lambda_D \\;\\Longrightarrow\\; \\frac{N_P}{N_D} = \\frac{\\lambda_D}{\\lambda_P}",
+          "summary": "当 Prefill 和 Decode 两侧分别达到满足 SLO 的可持续吞吐边界时，以实例数或 DP 单元数乘以对应的请求吞吐，得到两侧的总请求处理能力。令两侧的总请求处理能力相等，可得 N_P / N_D = λ_D / λ_P。基线中 1 个 Decode 实例包含 8 个 DP 单元，换算完整实例数时需按此粒度折算。",
+          "params": [
+            {
+              "sym": "N_P",
+              "meaning": "Prefill 实例数，单位为个。"
+            },
+            {
+              "sym": "N_D",
+              "meaning": "Decode DP 单元数，单位为个。基线中每 8 个 DP 单元组成 1 个完整的 Decode 实例。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode DP 单元在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "N_P / N_D",
+              "meaning": "两侧请求处理能力平衡时，Prefill 实例数与 Decode DP 单元数之比，无量纲。"
+            }
+          ]
         },
         {
           "subtitle": "由单实例吞吐换算卡数配比",
           "formula": "G_P = N_P · g_P；G_D = N_D · g_D；G_P / G_D = (λ_D / g_D) / (λ_P / g_P)",
-          "desc": "g_P 和 g_D 分别表示单个 Prefill 实例及单个 Decode DP 单元占用的卡数。将两侧请求吞吐归一到单卡后，按单位卡处理能力的反比配置资源。该公式适用于给定拓扑及负载条件下的连续配比估算。",
-          "latex": "G_P = N_P \\cdot g_P, \\qquad G_D = N_D \\cdot g_D, \\qquad \\frac{G_P}{G_D} = \\frac{\\lambda_D / g_D}{\\lambda_P / g_P}"
+          "latex": "G_P = N_P \\cdot g_P, \\qquad G_D = N_D \\cdot g_D, \\qquad \\frac{G_P}{G_D} = \\frac{\\lambda_D / g_D}{\\lambda_P / g_P}",
+          "summary": "将 Prefill 实例数和 Decode DP 单元数分别乘以各自占用的卡数，得到两侧的总卡数。将两侧的单实例或单个 DP 单元请求吞吐分别除以对应的卡数，换算为单卡请求吞吐，再按单卡请求处理能力的反比配置卡数。该公式适用于给定拓扑及负载条件下的连续配比估算。",
+          "params": [
+            {
+              "sym": "N_P",
+              "meaning": "Prefill 实例数，单位为个。"
+            },
+            {
+              "sym": "N_D",
+              "meaning": "Decode DP 单元数，单位为个。"
+            },
+            {
+              "sym": "g_P",
+              "meaning": "单个 Prefill 实例占用的卡数，单位为卡/实例。"
+            },
+            {
+              "sym": "g_D",
+              "meaning": "单个 Decode DP 单元占用的卡数，单位为卡/DP 单元。"
+            },
+            {
+              "sym": "G_P",
+              "meaning": "Prefill 侧占用的总卡数，单位为卡。"
+            },
+            {
+              "sym": "G_D",
+              "meaning": "Decode 侧占用的总卡数，单位为卡。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode DP 单元在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "λ_P / g_P",
+              "meaning": "Prefill 侧的单卡可持续请求吞吐，单位为请求数/(秒·卡)。"
+            },
+            {
+              "sym": "λ_D / g_D",
+              "meaning": "Decode 侧的单卡可持续请求吞吐，单位为请求数/(秒·卡)。"
+            },
+            {
+              "sym": "G_P / G_D",
+              "meaning": "两侧请求处理能力平衡时，Prefill 侧与 Decode 侧的总卡数之比，无量纲。"
+            }
+          ]
         },
         {
           "subtitle": "固定卡数预算下的集群吞吐上限",
           "formula": "λ_cluster = min(N_P · λ_P, N_D · λ_D)；N_P · g_P + N_D · g_D ≤ G",
-          "desc": "集群稳态请求吞吐由两侧处理能力中的较小值决定。给定总卡数 G，枚举满足资源预算及并行拓扑的整数实例组合，并对每个组合检查 TTFT、TPOT 和 KV Cache 容量约束。",
-          "latex": "\\lambda_{\\mathrm{cluster}} = \\min(N_P \\cdot \\lambda_P,\\; N_D \\cdot \\lambda_D), \\qquad N_P \\cdot g_P + N_D \\cdot g_D \\le G"
+          "latex": "\\lambda_{\\mathrm{cluster}} = \\min(N_P \\cdot \\lambda_P,\\; N_D \\cdot \\lambda_D), \\qquad N_P \\cdot g_P + N_D \\cdot g_D \\le G",
+          "summary": "分别计算 Prefill 和 Decode 两侧的总请求处理能力，取其中较小值作为当前配置下的集群稳态请求吞吐上限。给定总卡数 G，枚举满足卡数预算及并行拓扑要求的整数实例组合，并逐一检查 TTFT、TPOT 和 KV Cache 容量约束。取所有可行组合中最大的稳态请求吞吐，得到该卡数预算下的集群吞吐上限。",
+          "params": [
+            {
+              "sym": "λ_cluster",
+              "meaning": "当前配置下的集群稳态请求吞吐上限，单位为请求数/秒。"
+            },
+            {
+              "sym": "N_P",
+              "meaning": "Prefill 实例数，单位为个，按实际部署粒度取整数。"
+            },
+            {
+              "sym": "N_D",
+              "meaning": "Decode DP 单元数，单位为个，取值需满足并行拓扑及完整实例的部署要求。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode DP 单元在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "g_P",
+              "meaning": "单个 Prefill 实例占用的卡数，单位为卡/实例。"
+            },
+            {
+              "sym": "g_D",
+              "meaning": "单个 Decode DP 单元占用的卡数，单位为卡/DP 单元。"
+            },
+            {
+              "sym": "G",
+              "meaning": "集群可用的总卡数预算，单位为卡。两侧实际占用的卡数之和不得超过该值。"
+            },
+            {
+              "sym": "TTFT",
+              "meaning": "首个 token 时延，从请求发出到收到首个输出 token 的时间，单位为秒，按目标 SLO 的统计口径检查。"
+            },
+            {
+              "sym": "TPOT",
+              "meaning": "首个输出 token 之后平均每个输出 token 的生成时延，单位为毫秒/token，按目标 SLO 的统计口径检查。"
+            },
+            {
+              "sym": "KV Cache",
+              "meaning": "用于存储注意力键值的缓存。当前配置下的缓存需求不得超过可用容量，需求与容量按相同单位核算。"
+            }
+          ]
         },
         {
           "subtitle": "整数部署配置的最优解",
           "formula": "(N_P*, N_D*) = argmax min(N_P · λ_P, N_D · λ_D)；N_P、N_D ∈ 正整数；TTFT ≤ 5 s；TPOT ≤ 12.5 ms；B_D ≤ B_D^max",
-          "desc": "在满足卡数预算、实例部署粒度、缓存容量及目标时延统计口径的可行配置中，选择可持续请求吞吐最大的组合。若 D 侧部署要求多个 DP 单元共同组成完整实例，还需将相应的 DP 组合粒度纳入可行域。",
-          "latex": "(N_P^*, N_D^*) = \\arg\\max_{N_P, N_D \\in \\mathbb{Z}^+} \\min(N_P \\cdot \\lambda_P,\\; N_D \\cdot \\lambda_D) \\\\[4pt] \\text{s.t. } \\mathrm{TTFT} \\le 5\\text{ s}, \\quad \\mathrm{TPOT} \\le 12.5\\text{ ms}, \\quad B_D \\le B_D^{\\max}"
+          "latex": "(N_P^*, N_D^*) = \\arg\\max_{N_P, N_D \\in \\mathbb{Z}^+} \\min(N_P \\cdot \\lambda_P,\\; N_D \\cdot \\lambda_D) \\\\[4pt] \\text{s.t. } \\mathrm{TTFT} \\le 5\\text{ s}, \\quad \\mathrm{TPOT} \\le 12.5\\text{ ms}, \\quad B_D \\le B_D^{\\max}",
+          "summary": "在满足卡数预算、实例部署粒度及缓存容量约束的正整数配置中，按目标时延统计口径检查 TTFT ≤ 5 s、TPOT ≤ 12.5 ms，并要求 B_D ≤ B_D^max。若 Decode 侧要求多个 DP 单元共同组成完整实例，还需将相应的 DP 组合粒度纳入可行域。对每个可行配置取两侧总请求处理能力中的较小值，选择可持续请求吞吐最大的组合作为最优部署配置。",
+          "params": [
+            {
+              "sym": "N_P*",
+              "meaning": "最优部署配置中的 Prefill 实例数，单位为个，取正整数。"
+            },
+            {
+              "sym": "N_D*",
+              "meaning": "最优部署配置中的 Decode DP 单元数，单位为个，取正整数并满足完整实例的 DP 组合粒度要求。"
+            },
+            {
+              "sym": "N_P",
+              "meaning": "候选配置中的 Prefill 实例数，单位为个，取正整数。"
+            },
+            {
+              "sym": "N_D",
+              "meaning": "候选配置中的 Decode DP 单元数，单位为个，取正整数。若每个完整实例包含固定数量的 DP 单元，则取值须为该数量的整数倍。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode DP 单元在满足 SLO 条件下的最大可持续请求吞吐，单位为请求数/秒。"
+            },
+            {
+              "sym": "TTFT",
+              "meaning": "首个 token 时延，按目标 SLO 的统计口径计算，上限为 5 s。"
+            },
+            {
+              "sym": "TPOT",
+              "meaning": "首个输出 token 之后平均每个输出 token 的生成时延，按目标 SLO 的统计口径计算，上限为 12.5 ms/token。"
+            },
+            {
+              "sym": "B_D",
+              "meaning": "Decode 侧的并发请求数，单位为个请求，与 B_D^max 采用相同的资源统计范围。"
+            },
+            {
+              "sym": "B_D^max",
+              "meaning": "给定负载及 KV Cache 可用容量下，Decode 侧可容纳的最大并发请求数，单位为个请求。"
+            },
+            {
+              "sym": "argmax",
+              "meaning": "在全部可行的整数部署配置中，选取使集群可持续请求吞吐达到最大值的实例数组合。"
+            }
+          ]
         },
         {
           "subtitle": "56 卡基线的单卡请求处理能力",
           "formula": "λ_P / g_P ≈ 0.543 req/s/卡；λ_D / g_D ≈ 0.407 req/s/卡",
-          "desc": "根据 420 并发实测工作点，将集群请求吞吐分别按 P 侧 24 卡和 D 侧 32 卡归一，得到两侧单卡请求处理能力。计算采用原始集群吞吐及卡数，避免使用已舍入的单实例吞吐重复折算。",
-          "latex": "\\frac{\\lambda_P}{g_P} \\approx 0.543\\text{ req/s/card}, \\qquad \\frac{\\lambda_D}{g_D} \\approx 0.407\\text{ req/s/card}"
+          "latex": "\\frac{\\lambda_P}{g_P} \\approx 0.543\\text{ req/s/card}, \\qquad \\frac{\\lambda_D}{g_D} \\approx 0.407\\text{ req/s/card}",
+          "summary": "以并发请求数为 420 的实测工作点为基准，将原始集群请求吞吐分别除以 P 侧 24 卡和 D 侧 32 卡，得到两侧单卡请求处理能力，分别约为 0.543 req/s/卡和 0.407 req/s/卡。计算直接使用原始集群吞吐及卡数，避免使用已舍入的单实例吞吐重复折算。",
+          "params": [
+            {
+              "sym": "λ_P",
+              "meaning": "单个 Prefill 实例的平均请求吞吐，单位为 req/s。"
+            },
+            {
+              "sym": "g_P",
+              "meaning": "单个 Prefill 实例使用的卡数，单位为卡。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode 数据并行实例的平均请求吞吐，单位为 req/s。"
+            },
+            {
+              "sym": "g_D",
+              "meaning": "单个 Decode 数据并行实例使用的卡数，单位为卡。"
+            },
+            {
+              "sym": "λ_P / g_P",
+              "meaning": "P 侧单卡请求处理能力，在该实测工作点下约为 0.543 req/s/卡。"
+            },
+            {
+              "sym": "λ_D / g_D",
+              "meaning": "D 侧单卡请求处理能力，在该实测工作点下约为 0.407 req/s/卡。"
+            }
+          ]
         },
         {
           "subtitle": "56 卡基线的 PD 卡数配比验算",
           "formula": "G_P / G_D = 0.407 / 0.543 ≈ 0.75:1；3P（24 卡）:8DP（32 卡）= 0.75:1",
-          "desc": "按单卡处理能力折算得到的 PD 卡数配比与实际部署的 24 卡 Prefill、32 卡 Decode 配置吻合。该结果验证了实测均值口径下的配比换算关系。由于两侧吞吐均由同一集群工作点分摊得到，仍需独立标定及其他配比实测才能确认全局最优性。",
-          "latex": "\\frac{G_P}{G_D} = \\frac{0.407}{0.543} \\approx 0.75:1, \\qquad 3\\mathrm{P}\\ (24\\text{ cards}) : 8\\mathrm{DP}\\ (32\\text{ cards}) = 0.75:1"
+          "latex": "\\frac{G_P}{G_D} = \\frac{0.407}{0.543} \\approx 0.75:1, \\qquad 3\\mathrm{P}\\ (24\\text{ cards}) : 8\\mathrm{DP}\\ (32\\text{ cards}) = 0.75:1",
+          "summary": "在 P 侧与 D 侧请求吞吐相等的条件下，PD 卡数配比等于两侧单卡请求处理能力之比的倒数，即 0.407 / 0.543 ≈ 0.75:1，与实际部署的 3P（24 卡）:8DP（32 卡）吻合。该结果验证了实测均值口径下的配比换算关系。由于两侧吞吐均由同一集群工作点分摊得到，仍需独立标定两侧处理能力，并实测其他配比，才能确认全局最优性。",
+          "params": [
+            {
+              "sym": "G_P",
+              "meaning": "P 侧部署的总卡数，56 卡基线中为 24 卡。"
+            },
+            {
+              "sym": "G_D",
+              "meaning": "D 侧部署的总卡数，56 卡基线中为 32 卡。"
+            },
+            {
+              "sym": "G_P / G_D",
+              "meaning": "P 侧与 D 侧的总卡数之比，无量纲，基线配置为 24 / 32 = 0.75:1。"
+            },
+            {
+              "sym": "0.407 / 0.543",
+              "meaning": "D 侧与 P 侧单卡请求处理能力之比，两者单位均为 req/s/卡，相除后为无量纲比值。"
+            },
+            {
+              "sym": "3P",
+              "meaning": "3 个 Prefill 实例，每个实例使用 8 卡，共 24 卡。"
+            },
+            {
+              "sym": "8DP",
+              "meaning": "8 个 Decode 数据并行实例，每个实例使用 4 卡，共 32 卡。"
+            }
+          ]
         },
         {
           "subtitle": "均值 SLO 与尾延迟约束",
           "formula": "TTFT Avg 4,590.97 ms ≤ 5 s；TPS Avg 90.22 tok/s/user ≥ 80 tok/s；ITL Avg 11.75 ms ≤ 12.5 ms；ITL P90 14.15 ms > 12.5 ms；ITL P99 19.98 ms > 12.5 ms",
-          "desc": "现有配置的平均 TTFT 和平均单用户 TPS 满足目标。若将 ITL P90 或 P99 ≤ 12.5 ms 作为严格验收条件，需适当提高 D 侧卡数占比或降低单 DP 的并发请求数，并重新标定 λ_D。ITL 与 TPOT 的统计粒度存在差异，严格验收时需统一指标定义。",
-          "latex": "\\mathrm{TTFT\\ Avg} = 4{,}590.97\\text{ ms} \\le 5\\text{ s}, \\quad \\mathrm{TPS\\ Avg} = 90.22\\text{ tok/s/user} \\ge 80\\text{ tok/s} \\\\[4pt] \\mathrm{ITL\\ Avg} = 11.75\\text{ ms} \\le 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P90} = 14.15\\text{ ms} > 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P99} = 19.98\\text{ ms} > 12.5\\text{ ms}"
+          "latex": "\\mathrm{TTFT\\ Avg} = 4{,}590.97\\text{ ms} \\le 5\\text{ s}, \\quad \\mathrm{TPS\\ Avg} = 90.22\\text{ tok/s/user} \\ge 80\\text{ tok/s} \\\\[4pt] \\mathrm{ITL\\ Avg} = 11.75\\text{ ms} \\le 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P90} = 14.15\\text{ ms} > 12.5\\text{ ms}, \\quad \\mathrm{ITL\\ P99} = 19.98\\text{ ms} > 12.5\\text{ ms}",
+          "summary": "平均 TTFT 为 4,590.97 ms（4.59097 s），满足 ≤ 5 s 的目标，平均单用户 TPS 为 90.22 tok/s/user，满足 ≥ 80 tok/s 的目标，平均 ITL 为 11.75 ms，也满足 ≤ 12.5 ms 的要求。ITL P90 和 P99 分别为 14.15 ms 和 19.98 ms，均超过 12.5 ms，若将任一分位数 ≤ 12.5 ms 作为严格验收条件，需适当提高 D 侧卡数占比或降低单 DP 的并发请求数，并重新标定 λ_D。ITL 与 TPOT 的统计粒度存在差异，严格验收时需统一指标定义。",
+          "params": [
+            {
+              "sym": "TTFT Avg",
+              "meaning": "从请求发出到收到首个输出 token 的平均时间，实测为 4,590.97 ms，目标上限为 5 s。"
+            },
+            {
+              "sym": "TPS Avg",
+              "meaning": "平均单用户输出 token 速率，实测为 90.22 tok/s/user，单用户目标下限为 80 tok/s。"
+            },
+            {
+              "sym": "ITL Avg",
+              "meaning": "相邻输出 token 之间的平均时间间隔，实测为 11.75 ms，目标上限为 12.5 ms。"
+            },
+            {
+              "sym": "ITL P90",
+              "meaning": "相邻输出 token 时间间隔的第 90 百分位数，实测为 14.15 ms，超过 12.5 ms。"
+            },
+            {
+              "sym": "ITL P99",
+              "meaning": "相邻输出 token 时间间隔的第 99 百分位数，实测为 19.98 ms，超过 12.5 ms。"
+            },
+            {
+              "sym": "TPOT",
+              "meaning": "按单个请求统计的首个 token 之后每个输出 token 的平均生成时间，单位为 ms/token，与按相邻 token 间隔统计的 ITL 粒度不同。"
+            },
+            {
+              "sym": "DP",
+              "meaning": "Decode 侧的数据并行实例，单 DP 的并发请求数表示该实例同时处理的请求数量。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "单个 Decode 数据并行实例的平均请求吞吐，单位为 req/s，调整 D 侧卡数占比或单 DP 的并发请求数后需重新标定。"
+            }
+          ]
         },
         {
           "subtitle": "首 token 尾延迟对配比的约束",
           "formula": "TTFT P50 = 2,405.81 ms；TTFT P99 = 52,804.25 ms > 5 s",
-          "desc": "若首 token 延迟同样采用 P99 ≤ 5 s 的验收口径，当前工作点未满足要求。需进一步分解 Prefill 排队、缓存未命中计算、外部 KV 加载和跨实例传输时间。在固定卡数下提高 D 侧占比时，还需同步检查 P 侧服务能力及 TTFT 尾延迟。",
-          "latex": "\\mathrm{TTFT\\ P50} = 2{,}405.81\\text{ ms}, \\qquad \\mathrm{TTFT\\ P99} = 52{,}804.25\\text{ ms} > 5\\text{ s}"
+          "latex": "\\mathrm{TTFT\\ P50} = 2{,}405.81\\text{ ms}, \\qquad \\mathrm{TTFT\\ P99} = 52{,}804.25\\text{ ms} > 5\\text{ s}",
+          "summary": "首 token 延迟的 P50 为 2,405.81 ms（2.40581 s），P99 为 52,804.25 ms（52.80425 s），若采用 P99 ≤ 5 s 的验收口径，当前工作点未满足要求。需进一步分解 Prefill 排队、缓存未命中计算、外部 KV 加载和跨实例传输各环节的耗时。在总卡数固定的条件下提高 D 侧卡数占比时，还需同步检查 P 侧服务能力及 TTFT 尾延迟。",
+          "params": [
+            {
+              "sym": "TTFT P50",
+              "meaning": "请求首 token 延迟的第 50 百分位数，即中位数，实测为 2,405.81 ms。"
+            },
+            {
+              "sym": "TTFT P99",
+              "meaning": "请求首 token 延迟的第 99 百分位数，实测为 52,804.25 ms，超过 5 s 的验收上限。"
+            },
+            {
+              "sym": "Prefill 排队时间",
+              "meaning": "请求在 P 侧等待调度和计算资源的时间，单位为 ms。"
+            },
+            {
+              "sym": "缓存未命中计算时间",
+              "meaning": "P 侧对未命中缓存的输入 token 执行 Prefill 计算所需的时间，单位为 ms。"
+            },
+            {
+              "sym": "外部 KV 加载时间",
+              "meaning": "从外部存储加载请求所需的键值缓存数据所消耗的时间，单位为 ms。"
+            },
+            {
+              "sym": "跨实例传输时间",
+              "meaning": "请求处理过程中在不同实例之间传输键值缓存等数据所消耗的时间，单位为 ms。"
+            }
+          ]
         }
       ],
       "table": {
@@ -968,32 +1550,202 @@
         {
           "subtitle": "平均会话周期",
           "formula": "T_cycle = TTFT̄ + OSL̄ · TPOT̄ + T̄_think",
-          "desc": "TTFT̄ 为平均首 Token 延迟，OSL̄ 为平均输出长度，TPOT̄ 为平均单 Token 生成耗时，T̄_think 为相邻请求之间的平均思考时间。平均解码时长 T̄_decode = OSL̄ · TPOT̄。思考阶段计入会话周期，期间不占用活跃解码并发。",
-          "latex": "T_{\\mathrm{cycle}} = \\overline{\\mathrm{TTFT}} + \\overline{\\mathrm{OSL}} \\cdot \\overline{\\mathrm{TPOT}} + \\bar{T}_{\\mathrm{think}}"
+          "latex": "T_{\\mathrm{cycle}} = \\overline{\\mathrm{TTFT}} + \\overline{\\mathrm{OSL}} \\cdot \\overline{\\mathrm{TPOT}} + \\bar{T}_{\\mathrm{think}}",
+          "summary": "平均会话周期由平均首 Token 延迟、平均解码时长和平均思考时间相加得到。平均解码时长 T̄_decode = OSL̄ · TPOT̄，计算时将各项时间统一换算为秒。思考阶段计入会话周期，期间不占用活跃解码请求名额。",
+          "params": [
+            {
+              "sym": "T_cycle",
+              "meaning": "平均会话周期，即同一会话相邻两次请求发起之间的平均时间，单位为秒。"
+            },
+            {
+              "sym": "TTFT̄",
+              "meaning": "平均首 Token 延迟，即从请求发起到收到首个输出 Token 的平均时间，单位为秒。"
+            },
+            {
+              "sym": "OSL̄",
+              "meaning": "平均输出长度，即单个请求平均生成的 Token 数，单位为 Token/请求。"
+            },
+            {
+              "sym": "TPOT̄",
+              "meaning": "平均单 Token 生成耗时，单位为秒/Token。"
+            },
+            {
+              "sym": "T̄_decode",
+              "meaning": "平均解码时长，按 OSL̄ · TPOT̄ 估算，单位为秒。"
+            },
+            {
+              "sym": "T̄_think",
+              "meaning": "平均思考时间，即同一会话上一次请求完成到下一次请求发起之间的平均时间，单位为秒。"
+            }
+          ]
         },
         {
           "subtitle": "解码阶段活跃占比",
           "formula": "η_D = (OSL̄ · TPOT̄) / T_cycle",
-          "desc": "η_D 表示单个会话处于解码阶段的平均时间占比。稳态下，C 个并发会话对应的平均活跃解码请求数为 C · η_D，可据此将解码侧 KV Cache 容量折算为可支撑的总会话数。",
-          "latex": "\\eta_D = \\frac{\\overline{\\mathrm{OSL}} \\cdot \\overline{\\mathrm{TPOT}}}{T_{\\mathrm{cycle}}}"
+          "latex": "\\eta_D = \\frac{\\overline{\\mathrm{OSL}} \\cdot \\overline{\\mathrm{TPOT}}}{T_{\\mathrm{cycle}}}",
+          "summary": "平均解码时长除以平均会话周期，得到单个会话处于解码阶段的平均时间占比 η_D，两项时间采用相同单位。稳态下，C 个并发会话对应的平均活跃解码请求数为 C · η_D，据此可将解码侧 KV Cache 容量所能容纳的活跃解码请求数折算为可支撑的总会话数。",
+          "params": [
+            {
+              "sym": "η_D",
+              "meaning": "解码阶段活跃占比，即单个会话处于解码阶段的平均时间占比，无量纲。"
+            },
+            {
+              "sym": "OSL̄",
+              "meaning": "单个请求的平均输出长度，单位为 Token/请求。"
+            },
+            {
+              "sym": "TPOT̄",
+              "meaning": "平均单 Token 生成耗时，单位为秒/Token。"
+            },
+            {
+              "sym": "T_cycle",
+              "meaning": "包含首 Token 等待、解码和思考阶段的平均会话周期，单位为秒。"
+            },
+            {
+              "sym": "C",
+              "meaning": "并发会话数，包含处于首 Token 等待、解码和思考阶段的会话，单位为个。"
+            },
+            {
+              "sym": "C · η_D",
+              "meaning": "稳态下 C 个并发会话对应的平均活跃解码请求数，单位为个。"
+            }
+          ]
         },
         {
           "subtitle": "最大并发会话数",
           "formula": "C_max = min(λ_cluster · T_cycle, N_D · M_{D,KV} / (L̄ · s_KV · η_D), C_{HBM,P}(h_target))",
-          "desc": "第一项为满足服务质量约束时的集群吞吐上限。第二项为解码侧 KV Cache 容量上限，其中 N_D 为解码资源单元数，M_{D,KV} 为单个解码资源单元可用的 KV Cache 容量，L̄ 为平均驻留序列长度，s_KV 为单 Token 的 KV Cache 字节数。第三项为预填充侧 HBM 在目标命中率 h_target 下可支撑的最大会话数。",
-          "latex": "C_{\\max} = \\min\\!\\left(\\lambda_{\\mathrm{cluster}} \\cdot T_{\\mathrm{cycle}},\\; \\frac{N_D \\cdot M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}} \\cdot \\eta_D},\\; C_{\\mathrm{HBM},P}(h_{\\mathrm{target}})\\right)"
+          "latex": "C_{\\max} = \\min\\!\\left(\\lambda_{\\mathrm{cluster}} \\cdot T_{\\mathrm{cycle}},\\; \\frac{N_D \\cdot M_{D,\\mathrm{KV}}}{\\bar{L} \\cdot s_{\\mathrm{KV}} \\cdot \\eta_D},\\; C_{\\mathrm{HBM},P}(h_{\\mathrm{target}})\\right)",
+          "summary": "最大并发会话数取集群吞吐、解码侧 KV Cache 容量和预填充侧 HBM 容量三项约束所对应会话数上限的最小值。稳态下，将满足服务质量约束的集群请求吞吐率乘以平均会话周期，得到吞吐约束下的会话数上限。将解码侧可用 KV Cache 总字节数除以单个活跃解码请求平均占用的字节数，再除以 η_D，得到解码侧会话数上限，预填充侧会话数上限则按目标命中率 h_target 确定。",
+          "params": [
+            {
+              "sym": "C_max",
+              "meaning": "同时满足集群吞吐、解码侧 KV Cache 容量和预填充侧 HBM 容量约束的最大并发会话数，单位为个。"
+            },
+            {
+              "sym": "λ_cluster",
+              "meaning": "满足服务质量约束时集群可持续支撑的最大请求吞吐率，单位为请求/秒。"
+            },
+            {
+              "sym": "T_cycle",
+              "meaning": "包含思考时间的平均会话周期，单位为秒。"
+            },
+            {
+              "sym": "λ_cluster · T_cycle",
+              "meaning": "按 Little's Law 将集群请求吞吐率上限折算得到的并发会话数上限，单位为个。"
+            },
+            {
+              "sym": "N_D",
+              "meaning": "集群中用于解码的资源单元数，单位为个。"
+            },
+            {
+              "sym": "M_{D,KV}",
+              "meaning": "单个解码资源单元可用的 KV Cache 容量，单位为字节。"
+            },
+            {
+              "sym": "L̄",
+              "meaning": "单个活跃解码请求在 KV Cache 中的平均驻留序列长度，单位为 Token/请求。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "单个 Token 的 KV Cache 占用量，单位为字节/Token。"
+            },
+            {
+              "sym": "η_D",
+              "meaning": "单个会话处于解码阶段的平均时间占比，用于将活跃解码请求数折算为总会话数，无量纲。"
+            },
+            {
+              "sym": "h_target",
+              "meaning": "预填充侧缓存需要达到的目标命中率，无量纲，可用百分比表示。"
+            },
+            {
+              "sym": "C_{HBM,P}(h_target)",
+              "meaning": "预填充侧高带宽内存（HBM）在目标命中率 h_target 下可支撑的最大并发会话数，单位为个。"
+            }
+          ]
         },
         {
           "subtitle": "各阶段在途请求数",
           "formula": "N_P = λ_cluster · TTFT̄；N_D,active = λ_cluster · T̄_decode；N_inflight = λ_cluster · (TTFT̄ + T̄_decode)",
-          "desc": "分别计算首 Token 等待阶段、解码阶段和整个请求处理阶段的平均在途请求数。总在途请求数不包含处于思考阶段的会话，可与调度器及服务端采集的稳态均值交叉校核。",
-          "latex": "N_P = \\lambda_{\\mathrm{cluster}} \\cdot \\overline{\\mathrm{TTFT}}, \\qquad N_{D,\\mathrm{active}} = \\lambda_{\\mathrm{cluster}} \\cdot \\bar{T}_{\\mathrm{decode}}, \\qquad N_{\\mathrm{inflight}} = \\lambda_{\\mathrm{cluster}} \\cdot (\\overline{\\mathrm{TTFT}} + \\bar{T}_{\\mathrm{decode}})"
+          "latex": "N_P = \\lambda_{\\mathrm{cluster}} \\cdot \\overline{\\mathrm{TTFT}}, \\qquad N_{D,\\mathrm{active}} = \\lambda_{\\mathrm{cluster}} \\cdot \\bar{T}_{\\mathrm{decode}}, \\qquad N_{\\mathrm{inflight}} = \\lambda_{\\mathrm{cluster}} \\cdot (\\overline{\\mathrm{TTFT}} + \\bar{T}_{\\mathrm{decode}})",
+          "summary": "稳态下，按 Little's Law 将集群请求吞吐率分别乘以平均首 Token 延迟、平均解码时长及两者之和，得到首 Token 等待阶段、解码阶段和整个请求处理阶段的平均在途请求数。吞吐率以请求/秒计，各阶段时长以秒计，乘积为平均请求数。总在途请求数不包含处于思考阶段的会话，可与调度器及服务端采集的稳态均值交叉校核。",
+          "params": [
+            {
+              "sym": "N_P",
+              "meaning": "已发起请求但尚未收到首个输出 Token 的平均在途请求数，单位为个。"
+            },
+            {
+              "sym": "N_D,active",
+              "meaning": "处于解码阶段的平均活跃请求数，单位为个。"
+            },
+            {
+              "sym": "N_inflight",
+              "meaning": "整个请求处理阶段的平均在途请求数，等于 N_P 与 N_D,active 之和，不包含处于思考阶段的会话，单位为个。"
+            },
+            {
+              "sym": "λ_cluster",
+              "meaning": "集群在所考察稳态下的请求吞吐率，单位为请求/秒。"
+            },
+            {
+              "sym": "TTFT̄",
+              "meaning": "从请求发起到收到首个输出 Token 的平均时间，单位为秒。"
+            },
+            {
+              "sym": "T̄_decode",
+              "meaning": "平均解码时长，按 OSL̄ · TPOT̄ 估算，单位为秒。"
+            }
+          ]
         },
         {
           "subtitle": "并发容量的不动点迭代",
           "formula": "预设 C → 估算 W(C) 与各层命中率 → 重算 P/D 配比与 λ_cluster → 校核 C' → 更新 C",
-          "desc": "先预设并发会话数 C，根据活跃工作集和缓存容量估算各层命中率，再计算预填充侧回源开销、解码侧负载及满足服务质量约束的 P/D 配比，得到 λ_cluster 和新的 T_cycle。代入最大并发公式得到 C'，将其作为下一轮输入。进行 2–3 轮不动点迭代，检查 C' 与 C 的差异、瓶颈位置及目标命中率是否稳定。若仍未收敛，继续迭代并检查命中率曲线和排队模型。",
-          "latex": "C \\longrightarrow W(C),\\, h \\longrightarrow (N_P, N_D),\\, \\lambda_{\\mathrm{cluster}} \\longrightarrow C^{\\prime} = \\lambda_{\\mathrm{cluster}} \\cdot T_{\\mathrm{cycle}} \\longrightarrow \\text{update } C"
+          "latex": "C \\longrightarrow W(C),\\, h \\longrightarrow (N_P, N_D),\\, \\lambda_{\\mathrm{cluster}} \\longrightarrow C^{\\prime} = \\lambda_{\\mathrm{cluster}} \\cdot T_{\\mathrm{cycle}} \\longrightarrow \\text{update } C",
+          "summary": "先预设并发会话数 C，根据活跃工作集 W(C) 和各层缓存容量估算命中率，再计算预填充侧回源开销、解码侧负载及满足服务质量约束的 P/D 配比，得到 λ_cluster 和新的 T_cycle。将更新后的各项参数代入最大并发会话数公式，得到 C' 并作为下一轮输入，其中吞吐率以请求/秒计，会话周期以秒计。进行 2–3 轮不动点迭代，检查 C' 与 C 的差异是否缩小、瓶颈位置及目标命中率是否稳定，若仍未收敛，则继续迭代并检查命中率曲线和排队模型。",
+          "params": [
+            {
+              "sym": "C",
+              "meaning": "本轮迭代输入的并发会话数，首轮取预设值，后续各轮取上一轮计算得到的 C'，单位为个。"
+            },
+            {
+              "sym": "W(C)",
+              "meaning": "并发会话数为 C 时的活跃工作集大小，按与各层缓存容量一致的口径计量，单位为 Token 或字节。"
+            },
+            {
+              "sym": "各层命中率",
+              "meaning": "根据活跃工作集和各层缓存容量估算的各层缓存访问命中比例，无量纲，可用百分比表示。"
+            },
+            {
+              "sym": "预填充侧回源开销",
+              "meaning": "预填充侧因缓存未命中而从后续存储层读取所需数据产生的额外开销，可按单请求回源数据量或耗时计量，单位为字节/请求或秒/请求。"
+            },
+            {
+              "sym": "解码侧负载",
+              "meaning": "当前并发会话数下解码侧需要承担的请求处理量和资源占用量，可按平均活跃解码请求数及 KV Cache 占用字节数计量。"
+            },
+            {
+              "sym": "P/D 配比",
+              "meaning": "满足服务质量约束时预填充资源单元数与解码资源单元数之比，无量纲。"
+            },
+            {
+              "sym": "λ_cluster",
+              "meaning": "按本轮命中率、回源开销、解码侧负载及 P/D 配比重新计算的集群请求吞吐率上限，单位为请求/秒。"
+            },
+            {
+              "sym": "T_cycle",
+              "meaning": "按本轮平均首 Token 延迟、平均解码时长和平均思考时间重新计算的会话周期，单位为秒。"
+            },
+            {
+              "sym": "C'",
+              "meaning": "将本轮更新后的参数代入最大并发会话数公式得到的会话数上限，用于与 C 比较并作为下一轮输入，单位为个。"
+            },
+            {
+              "sym": "瓶颈位置",
+              "meaning": "本轮集群吞吐、解码侧 KV Cache 容量和预填充侧 HBM 容量三项约束中，对应会话数上限最小的约束项。"
+            },
+            {
+              "sym": "h_target",
+              "meaning": "用于校核预填充侧 HBM 可支撑会话数的目标命中率，迭代时检查该指标是否稳定，无量纲。"
+            }
+          ]
         }
       ],
       "table": {
@@ -1078,32 +1830,134 @@
         {
           "subtitle": "活跃会话工作集",
           "formula": "W(C) ≈ C · ISL̄ · s_KV",
-          "desc": "ISL̄ 为平均输入长度，s_KV 为单 Token 的 KV Cache 字节数。采用平均输入长度估计活跃会话对应的历史 KV Cache 工作集，用于计算各层缓存的容量覆盖率。实际命中率还受前缀共享、访问分布、路由亲和性和淘汰策略影响。",
-          "latex": "W(C) \\approx C \\cdot \\overline{\\mathrm{ISL}} \\cdot s_{\\mathrm{KV}}"
+          "latex": "W(C) \\approx C \\cdot \\overline{\\mathrm{ISL}} \\cdot s_{\\mathrm{KV}}",
+          "summary": "将并发请求数 C 乘以平均输入长度 ISL̄，再乘以单个 token 的 KV Cache 字节数 s_KV，估算活跃会话的历史 KV Cache 工作集容量，单位为字节。该估算值用于计算各层缓存的容量覆盖率。实际命中率还受前缀共享、访问分布、路由亲和性和淘汰策略影响。",
+          "params": [
+            {
+              "sym": "W(C)",
+              "meaning": "并发请求数为 C 时，活跃会话的历史 KV Cache 工作集估算容量，单位为字节。"
+            },
+            {
+              "sym": "C",
+              "meaning": "并发请求数，单位为个。"
+            },
+            {
+              "sym": "ISL̄",
+              "meaning": "活跃请求的平均输入长度，单位为 token/请求。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "单个 token 对应的 KV Cache 存储容量，单位为字节/token。"
+            }
+          ]
         },
         {
           "subtitle": "L2 有效独享容量",
           "formula": "M_{L2,eff} = M_{L2,used} − |HBM ∩ L2|",
-          "desc": "M_{L2,used} 为 L2 已用物理容量，|HBM ∩ L2| 为 HBM 与 L2 中重复驻留的 KV Cache 容量。扣除镜像冗余后得到 L2 独享的数据容量。统计交集时应统一采样窗口、集群范围和缓存块标识。",
-          "latex": "M_{L2,\\mathrm{eff}} = M_{L2,\\mathrm{used}} - |\\mathrm{HBM} \\cap L2|"
+          "latex": "M_{L2,\\mathrm{eff}} = M_{L2,\\mathrm{used}} - |\\mathrm{HBM} \\cap L2|",
+          "summary": "从 L2 已用物理容量 M_{L2,used} 中扣除 HBM 与 L2 重复驻留的 KV Cache 容量 |HBM ∩ L2|，得到扣除镜像冗余后的 L2 独享数据容量，各项统一按字节计算。统计交集时，应统一采样窗口、集群范围和缓存块标识，确保两层缓存中的重复块能够准确匹配。",
+          "params": [
+            {
+              "sym": "M_{L2,eff}",
+              "meaning": "扣除与 HBM 重复驻留的 KV Cache 后，L2 独享的数据容量，单位为字节。"
+            },
+            {
+              "sym": "M_{L2,used}",
+              "meaning": "L2 已用物理容量，包含与 HBM 重复驻留的 KV Cache，单位为字节。"
+            },
+            {
+              "sym": "|HBM ∩ L2|",
+              "meaning": "在同一采样窗口和集群范围内，按统一缓存块标识匹配出的 HBM 与 L2 重复驻留的 KV Cache 容量，单位为字节。"
+            }
+          ]
         },
         {
           "subtitle": "全集群有效驻留容量",
           "formula": "|HBM ∪ L2| = |HBM| + |L2| − |HBM ∩ L2|",
-          "desc": "使用集合并集计算全集群去重后的有效驻留容量。Exclusive 策略减少 HBM 与 L2 的重复副本，使释放出的 DRAM 空间能够容纳更多历史 KV Cache，降低容量压力下的淘汰频率。",
-          "latex": "|\\mathrm{HBM} \\cup L2| = |\\mathrm{HBM}| + |L2| - |\\mathrm{HBM} \\cap L2|"
+          "latex": "|\\mathrm{HBM} \\cup L2| = |\\mathrm{HBM}| + |L2| - |\\mathrm{HBM} \\cap L2|",
+          "summary": "将全集群 HBM 与 L2 中驻留的 KV Cache 容量相加，再减去两层重复驻留的容量，得到按集合并集去重后的有效驻留容量，各项统一按字节计算。Exclusive 策略减少 HBM 与 L2 之间的重复副本，使释放出的 DRAM 空间能够容纳更多历史 KV Cache，降低容量压力下的淘汰频率。",
+          "params": [
+            {
+              "sym": "|HBM ∪ L2|",
+              "meaning": "全集群 HBM 与 L2 中去重后的 KV Cache 有效驻留容量，每个缓存块只计一次，单位为字节。"
+            },
+            {
+              "sym": "|HBM|",
+              "meaning": "全集群 HBM 中驻留的 KV Cache 容量，单位为字节。"
+            },
+            {
+              "sym": "|L2|",
+              "meaning": "全集群 L2 中驻留的 KV Cache 容量，单位为字节。"
+            },
+            {
+              "sym": "|HBM ∩ L2|",
+              "meaning": "全集群 HBM 与 L2 中重复驻留的 KV Cache 容量，单位为字节。"
+            },
+            {
+              "sym": "Exclusive",
+              "meaning": "减少 HBM 与 L2 之间重复副本的互斥缓存策略，用于提高 DRAM 的有效容量利用率。"
+            }
+          ]
         },
         {
           "subtitle": "解码侧历史块复用",
           "formula": "M_{D,active} ≈ C · η_D · L̄ · s_KV；D_only_idle ⊆ D_only",
-          "desc": "解码侧优先保障活跃请求的 KV Cache 驻留需求。D_only 表示仅存于解码侧的历史块，D_only_idle 表示其中可零干扰复用的空闲块。复用时优先访问空闲历史块，并分别统计活跃解码占用和历史块驻留情况。",
-          "latex": "M_{D,\\mathrm{active}} \\approx C \\cdot \\eta_D \\cdot \\bar{L} \\cdot s_{\\mathrm{KV}}, \\qquad D_{\\mathrm{only,idle}} \\subseteq D_{\\mathrm{only}}"
+          "latex": "M_{D,\\mathrm{active}} \\approx C \\cdot \\eta_D \\cdot \\bar{L} \\cdot s_{\\mathrm{KV}}, \\qquad D_{\\mathrm{only,idle}} \\subseteq D_{\\mathrm{only}}",
+          "summary": "将并发请求数 C 乘以解码侧活跃请求占比 η_D，估算活跃解码请求数，再乘以平均驻留序列长度 L̄ 和单个 token 的 KV Cache 字节数 s_KV，得到活跃解码占用的估算容量，单位为字节。解码侧优先保障活跃请求的 KV Cache 驻留需求，复用历史块时优先访问仅存于解码侧的历史块集合 D_only 中可零干扰复用的空闲块，即 D_only_idle ⊆ D_only。活跃解码占用和历史块驻留情况应分别统计。",
+          "params": [
+            {
+              "sym": "M_{D,active}",
+              "meaning": "解码侧活跃请求所需的 KV Cache 驻留容量估算值，单位为字节。"
+            },
+            {
+              "sym": "C",
+              "meaning": "并发请求数，单位为个。"
+            },
+            {
+              "sym": "η_D",
+              "meaning": "并发请求中处于活跃解码阶段的请求占比，无量纲。"
+            },
+            {
+              "sym": "L̄",
+              "meaning": "活跃解码请求的平均 KV Cache 驻留序列长度，单位为 token/请求。"
+            },
+            {
+              "sym": "s_KV",
+              "meaning": "单个 token 对应的 KV Cache 存储容量，单位为字节/token。"
+            },
+            {
+              "sym": "D_only",
+              "meaning": "仅存于解码侧的历史 KV Cache 块集合。"
+            },
+            {
+              "sym": "D_only_idle",
+              "meaning": "D_only 中可在不干扰活跃解码请求的前提下复用的空闲历史块集合。"
+            }
+          ]
         },
         {
           "subtitle": "L2 远端读流量降幅",
           "formula": "L2 远端读流量降幅 ≈ Δh_HBM / (1 − h_L0)",
-          "desc": "h_L0 为基线本地 HBM 命中率，Δh_HBM 为池化后增加的 HBM 命中率。在请求分布、平均读取粒度及统计口径一致时，可用新增 HBM 命中量占原远端读取需求的比例估算 L2 远端读流量降幅。",
-          "latex": "\\Delta \\mathrm{Traffic}_{L2} \\approx \\frac{\\Delta h_{\\mathrm{HBM}}}{1 - h_{L0}}"
+          "latex": "\\Delta \\mathrm{Traffic}_{L2} \\approx \\frac{\\Delta h_{\\mathrm{HBM}}}{1 - h_{L0}}",
+          "summary": "以 1 − h_L0 表示基线本地 HBM 未命中、需要远端读取的比例，用池化后增加的 HBM 命中率 Δh_HBM 除以该比例，估算新增 HBM 命中量占原远端读取需求的比例。该估算要求池化前后的请求分布、平均读取粒度及统计口径一致，且基线远端读取需求大于零。命中率及其增量统一按小数代入，计算结果乘以 100% 即为 L2 远端读流量降幅。",
+          "params": [
+            {
+              "sym": "L2 远端读流量降幅",
+              "meaning": "池化后 L2 远端读取流量相对于基线远端读取流量的减少比例，以百分比表示。"
+            },
+            {
+              "sym": "Δh_HBM",
+              "meaning": "池化后 HBM 命中率相对于基线本地 HBM 命中率的绝对增量，按命中率之差计算。"
+            },
+            {
+              "sym": "h_L0",
+              "meaning": "基线本地 HBM 命中率，即基线读取需求中由本地 HBM 命中的比例，无量纲。"
+            },
+            {
+              "sym": "1 − h_L0",
+              "meaning": "基线读取需求中本地 HBM 未命中、需要远端读取的比例，无量纲，计算降幅时须大于零。"
+            }
+          ]
         }
       ],
       "table": {
@@ -1236,38 +2090,222 @@
         {
           "subtitle": "会话周期与思考时间反推",
           "formula": "T_cycle = 240/8.85 = 27.12 s；T̄_think = T_cycle − TTFT̄ − T̄_decode ≈ 11.48 s",
-          "desc": "根据闭环并发会话数和稳态吞吐反推平均会话周期，扣除首 Token 等待与解码时长后得到平均思考时间。该周期用于估算吞吐变化对应的并发容量。",
-          "latex": "T_{\\mathrm{cycle}} = \\frac{240}{8.85} = 27.12\\text{ s}, \\qquad \\bar{T}_{\\mathrm{think}} = T_{\\mathrm{cycle}} - \\overline{\\mathrm{TTFT}} - \\bar{T}_{\\mathrm{decode}} \\approx 11.48\\text{ s}"
+          "latex": "T_{\\mathrm{cycle}} = \\frac{240}{8.85} = 27.12\\text{ s}, \\qquad \\bar{T}_{\\mathrm{think}} = T_{\\mathrm{cycle}} - \\overline{\\mathrm{TTFT}} - \\bar{T}_{\\mathrm{decode}} \\approx 11.48\\text{ s}",
+          "summary": "在闭环稳态下，用 240 个并发会话除以集群吞吐 8.85 req/s，得到平均会话周期 27.12 s。假设每个会话周期包含首 token 等待、解码和思考三个阶段，扣除平均首 token 等待时间与平均解码时长后，得到平均思考时间约 11.48 s。该周期用于估算吞吐变化对应的并发容量。",
+          "params": [
+            {
+              "sym": "T_cycle",
+              "meaning": "平均会话周期，即同一会话相邻两次请求发起的平均时间间隔，单位为 s。"
+            },
+            {
+              "sym": "240",
+              "meaning": "闭环负载下保持的并发会话数，单位为个，包含处于思考阶段的会话。"
+            },
+            {
+              "sym": "8.85",
+              "meaning": "集群稳态吞吐，即单位时间内完成的平均请求数，单位为 req/s。"
+            },
+            {
+              "sym": "TTFT̄",
+              "meaning": "平均首 token 等待时间，从请求发起到收到首个输出 token 的平均时长，单位为 s。"
+            },
+            {
+              "sym": "T̄_decode",
+              "meaning": "平均解码时长，从收到首个输出 token 到收到最后一个输出 token 的平均时长，单位为 s。"
+            },
+            {
+              "sym": "T̄_think",
+              "meaning": "平均思考时间，从上一次请求结束到同一会话发起下一次请求的平均时长，单位为 s。"
+            }
+          ]
         },
         {
           "subtitle": "活跃解码并发校核",
           "formula": "N_D,active = λ_cluster · T̄_decode = 8.85 × 10.80 ≈ 95.6",
-          "desc": "理论活跃解码请求数为 95.6，实测均值为 102.9。两者存在差异，需结合调度器对运行中请求的统计范围、解码阶段边界及采样窗口进行核对。配比分析保留实测并发请求数作为延迟工作点。",
-          "latex": "N_{D,\\mathrm{active}} = \\lambda_{\\mathrm{cluster}} \\cdot \\bar{T}_{\\mathrm{decode}} = 8.85 \\times 10.80 \\approx 95.6"
+          "latex": "N_{D,\\mathrm{active}} = \\lambda_{\\mathrm{cluster}} \\cdot \\bar{T}_{\\mathrm{decode}} = 8.85 \\times 10.80 \\approx 95.6",
+          "summary": "在稳态下，用集群吞吐 8.85 req/s 乘以平均解码时长 10.80 s，得到理论活跃解码请求数约 95.6，实测均值为 102.9。两者的差异需结合调度器对运行中请求的统计范围、解码阶段边界及采样窗口进行核对。配比分析保留实测并发请求数作为延迟工作点。",
+          "params": [
+            {
+              "sym": "N_D,active",
+              "meaning": "解码阶段的理论平均活跃请求数，单位为个，按稳态吞吐与平均解码时长的乘积估算。"
+            },
+            {
+              "sym": "λ_cluster",
+              "meaning": "集群稳态吞吐，取 8.85 req/s，假设稳态下进入解码阶段的请求速率与集群完成请求的速率一致。"
+            },
+            {
+              "sym": "T̄_decode",
+              "meaning": "单个请求在解码阶段的平均停留时长，取 10.80 s。"
+            },
+            {
+              "sym": "102.9",
+              "meaning": "调度器统计的解码端并发请求数实测均值，单位为个，用作配比分析中的延迟工作点。"
+            }
+          ]
         },
         {
           "subtitle": "情况 A 的严格尾延迟约束",
           "formula": "ITL P90/P99 ≤ 12.5 ms；Avg TTFT ≤ 5 s；λ_D ≈ 9.0–9.5 req/s；λ_P ≈ 8.8–9.2 req/s",
-          "desc": "32 卡 D 在 d_running=103（12.9 req/DP）时，ITL P50=11.49 ms、P90=12.13 ms、P99=12.92 ms。P90 满足约束，P99 超过 12.5 ms。依据给定容量估计，32 卡 P 与 32 卡 D 的吞吐边界接近，1:1（32P:32D）接近最优，C_max≈240–260。严格约束下的可行上限仍需通过降低解码并发并复测 P99 确认。",
-          "latex": "\\mathrm{ITL\\ P90/P99} \\le 12.5\\text{ ms}, \\quad \\mathrm{Avg\\ TTFT} \\le 5\\text{ s}, \\quad \\lambda_D \\approx 9.0\\text{--}9.5\\text{ req/s}, \\quad \\lambda_P \\approx 8.8\\text{--}9.2\\text{ req/s}"
+          "latex": "\\mathrm{ITL\\ P90/P99} \\le 12.5\\text{ ms}, \\quad \\mathrm{Avg\\ TTFT} \\le 5\\text{ s}, \\quad \\lambda_D \\approx 9.0\\text{--}9.5\\text{ req/s}, \\quad \\lambda_P \\approx 8.8\\text{--}9.2\\text{ req/s}",
+          "summary": "情况 A 要求 ITL P90 和 P99 均不超过 12.5 ms，Avg TTFT 不超过 5 s。32 卡 D 在 d_running=103（12.9 req/DP）时，ITL P50=11.49 ms、P90=12.13 ms、P99=12.92 ms，P90 满足约束，P99 超过 12.5 ms。根据给定容量估计，32 卡 D 的吞吐边界约为 9.0–9.5 req/s，32 卡 P 约为 8.8–9.2 req/s，两者接近，1:1（32P:32D）配比接近最优，C_max≈240–260，严格约束下的可行上限仍需降低解码端并发请求数并复测 P99 后确认。",
+          "params": [
+            {
+              "sym": "ITL",
+              "meaning": "相邻两个输出 token 之间的时间间隔，单位为 ms。"
+            },
+            {
+              "sym": "ITL P50",
+              "meaning": "输出 token 间隔的第 50 百分位数，当前工作点实测为 11.49 ms。"
+            },
+            {
+              "sym": "ITL P90",
+              "meaning": "输出 token 间隔的第 90 百分位数，约束上限为 12.5 ms，实测为 12.13 ms，满足约束。"
+            },
+            {
+              "sym": "ITL P99",
+              "meaning": "输出 token 间隔的第 99 百分位数，约束上限为 12.5 ms，实测为 12.92 ms，超过上限。"
+            },
+            {
+              "sym": "Avg TTFT",
+              "meaning": "请求发起至收到首个输出 token 的平均等待时间，约束上限为 5 s。"
+            },
+            {
+              "sym": "d_running",
+              "meaning": "解码端调度器统计的并发请求数，当前工作点为 103 个请求。"
+            },
+            {
+              "sym": "req/DP",
+              "meaning": "每个数据并行副本平均承担的并发请求数，当前工作点为 12.9 个请求。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "32 卡解码端的估计吞吐边界，约为 9.0–9.5 req/s，严格尾延迟约束下的可行值仍需复测确认。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "32 卡预填充端的估计吞吐边界，约为 8.8–9.2 req/s。"
+            },
+            {
+              "sym": "32P:32D",
+              "meaning": "64 卡集群中预填充端与解码端各分配 32 卡，卡数配比为 1:1。"
+            },
+            {
+              "sym": "C_max",
+              "meaning": "根据给定吞吐容量估算的最大并发会话数，约为 240–260 个，严格尾延迟约束下的可行上限尚待确认。"
+            }
+          ]
         },
         {
           "subtitle": "情况 B 的平均延迟约束与解码容量外推",
           "formula": "ITL Avg/P50 ≤ 12.5 ms；Avg TTFT ≤ 5 s；ITL P50 = 10.03 ms → 11.49 ms；k_D ≈ 0.11–0.13 ms/(req·DP)",
-          "desc": "由轻载 10.03 ms 至稳态 11.49 ms 的变化估算解码延迟斜率。线性外推至 ITL P50 达到 12.5 ms 时，每 DP 可承载 20–22 并发，全集群 d_running≈165，32 卡 D 的 λ_D≈14–15 req/s。此时 32 卡 P 的 λ_P≈9.0 req/s，预填充侧成为主要吞吐约束。",
-          "latex": "\\mathrm{ITL\\ Avg/P50} \\le 12.5\\text{ ms}, \\quad \\mathrm{Avg\\ TTFT} \\le 5\\text{ s}, \\quad \\mathrm{ITL\\ P50}: 10.03 \\to 11.49\\text{ ms}, \\quad k_D \\approx 0.11\\text{--}0.13\\text{ ms/(req}\\cdot\\text{DP)}"
+          "latex": "\\mathrm{ITL\\ Avg/P50} \\le 12.5\\text{ ms}, \\quad \\mathrm{Avg\\ TTFT} \\le 5\\text{ s}, \\quad \\mathrm{ITL\\ P50}: 10.03 \\to 11.49\\text{ ms}, \\quad k_D \\approx 0.11\\text{--}0.13\\text{ ms/(req}\\cdot\\text{DP)}",
+          "summary": "情况 B 要求 ITL 平均值和 P50 均不超过 12.5 ms，平均 TTFT 不超过 5 s。根据 ITL P50 从轻载时的 10.03 ms 增至稳态时的 11.49 ms，估算解码延迟斜率 k_D ≈ 0.11–0.13 ms/(req·DP)，线性外推至 ITL P50 达到 12.5 ms 时，每个 DP 可承载的并发请求数为 20–22，全集群 d_running ≈ 165。按每秒完成的请求数折算，32 卡解码侧的 λ_D ≈ 14–15 req/s，32 卡预填充侧的 λ_P ≈ 9.0 req/s，预填充侧成为主要吞吐约束。",
+          "params": [
+            {
+              "sym": "ITL Avg",
+              "meaning": "相邻输出 token 之间的平均时间间隔，单位为 ms，上限为 12.5 ms。"
+            },
+            {
+              "sym": "ITL P50",
+              "meaning": "相邻输出 token 之间时间间隔的中位数，单位为 ms，轻载时为 10.03 ms，稳态时为 11.49 ms，外推上限为 12.5 ms。"
+            },
+            {
+              "sym": "Avg TTFT",
+              "meaning": "从请求发出到收到首个输出 token 的平均时间，单位为 s，上限为 5 s。"
+            },
+            {
+              "sym": "k_D",
+              "meaning": "解码延迟斜率，表示每个 DP 的并发请求数增加 1 时 ITL P50 的估计增量，约为 0.11–0.13 ms/(req·DP)。"
+            },
+            {
+              "sym": "DP",
+              "meaning": "数据并行副本，是统计解码侧并发请求数的基本单元，外推容量为每个副本 20–22 个并发请求。"
+            },
+            {
+              "sym": "d_running",
+              "meaning": "全集群解码侧正在处理的并发请求数，外推值约为 165 个。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "解码侧可持续处理的请求速率，单位为 req/s，32 卡配置下外推值约为 14–15 req/s。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "预填充侧可持续处理的请求速率，单位为 req/s，32 卡配置下约为 9.0 req/s。"
+            }
+          ]
         },
         {
           "subtitle": "情况 B 的资源配比与并发容量",
           "formula": "λ_cluster = min(λ_P, λ_D)；40P:24D（1.6:1，5P+3D 节点）；λ_cluster ≈ 11.0 req/s；C_max ≈ 300",
-          "desc": "在平均延迟约束下，将部分解码资源调整至预填充侧。按给定外推结果，最优配比为 40P:24D（1.6:1，5P+3D 节点），总 RPS 约 11.0 req/s。沿用基准会话周期估算，最大并发会话数约为 300。该配比需要通过实际部署复核平均 ITL、P50、平均 TTFT 及缓存命中率。",
-          "latex": "\\lambda_{\\mathrm{cluster}} = \\min(\\lambda_P, \\lambda_D), \\quad 40\\mathrm{P}:24\\mathrm{D}\\ (1.6:1,\\; 5\\mathrm{P}+3\\mathrm{D}), \\quad \\lambda_{\\mathrm{cluster}} \\approx 11.0\\text{ req/s}, \\quad C_{\\max} \\approx 300"
+          "latex": "\\lambda_{\\mathrm{cluster}} = \\min(\\lambda_P, \\lambda_D), \\quad 40\\mathrm{P}:24\\mathrm{D}\\ (1.6:1,\\; 5\\mathrm{P}+3\\mathrm{D}), \\quad \\lambda_{\\mathrm{cluster}} \\approx 11.0\\text{ req/s}, \\quad C_{\\max} \\approx 300",
+          "summary": "在平均延迟约束下，集群吞吐量取预填充侧与解码侧可持续请求速率的较小值，将部分解码资源调整至预填充侧后，按给定外推结果，64 卡的最优配比为 40P:24D（1.6:1，5P+3D 节点），总 RPS 约为 11.0 req/s。将集群请求速率与基准会话周期相乘，估算最大并发会话数约为 300。该配比仍需通过实际部署复核 ITL 平均值、ITL P50、平均 TTFT 及缓存命中率。",
+          "params": [
+            {
+              "sym": "λ_cluster",
+              "meaning": "集群可持续处理的请求速率，取 λ_P 与 λ_D 的较小值，单位为 req/s，外推值约为 11.0 req/s。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "给定资源配比及延迟约束下，预填充侧可持续处理的请求速率，单位为 req/s。"
+            },
+            {
+              "sym": "λ_D",
+              "meaning": "给定资源配比及延迟约束下，解码侧可持续处理的请求速率，单位为 req/s。"
+            },
+            {
+              "sym": "40P:24D",
+              "meaning": "64 卡中预填充侧分配 40 卡，解码侧分配 24 卡，原外推结果将资源配比记为 1.6:1。"
+            },
+            {
+              "sym": "5P+3D",
+              "meaning": "预填充侧部署 5 个节点，解码侧部署 3 个节点，每个节点配置 8 卡。"
+            },
+            {
+              "sym": "C_max",
+              "meaning": "沿用基准会话周期估算的最大并发会话数，单位为个，外推值约为 300。"
+            }
+          ]
         },
         {
           "subtitle": "预填充侧回源与排队优化",
           "formula": "h_ext ↓ → S_P ↓ → 排队方差降低 → λ_P ↑",
-          "desc": "外部回源占比为 13.75%，波峰达到 22.2%。通过 HBM 池化使 Peer-L1 替代部分 L2 回源，并结合前缀归属路由减少跨层重复读取和集中回源。优化目标为缩短预填充服务时间 S_P，降低排队方差，提高平均 TTFT 约束下可持续的 λ_P。",
-          "latex": "h_{\\mathrm{ext}} \\downarrow \\;\\Longrightarrow\\; S_P \\downarrow \\;\\Longrightarrow\\; \\mathrm{Var}(W_q) \\downarrow \\;\\Longrightarrow\\; \\lambda_P \\uparrow"
+          "latex": "h_{\\mathrm{ext}} \\downarrow \\;\\Longrightarrow\\; S_P \\downarrow \\;\\Longrightarrow\\; \\mathrm{Var}(W_q) \\downarrow \\;\\Longrightarrow\\; \\lambda_P \\uparrow",
+          "summary": "预填充侧外部回源占比为 13.75%，波峰达到 22.2%。通过 HBM 池化使 Peer-L1 替代部分 L2 回源，并结合前缀归属路由，减少跨层重复读取和集中回源。优化目标是降低外部回源占比 h_ext，缩短预填充服务时间 S_P，降低排队等待时间的方差，从而提高平均 TTFT 约束下可持续的 λ_P。",
+          "params": [
+            {
+              "sym": "h_ext",
+              "meaning": "预填充侧外部回源占比，以百分比表示，当前为 13.75%，波峰达到 22.2%。"
+            },
+            {
+              "sym": "S_P",
+              "meaning": "预填充侧处理单个请求所需的服务时间，包含缓存回源耗时，不含排队等待时间，单位为 s 或 ms。"
+            },
+            {
+              "sym": "排队方差",
+              "meaning": "预填充侧请求排队等待时间的方差，反映等待时间的波动程度，单位为 s² 或 ms²。"
+            },
+            {
+              "sym": "λ_P",
+              "meaning": "满足平均 TTFT 约束时，预填充侧可持续处理的请求速率，单位为 req/s。"
+            },
+            {
+              "sym": "HBM",
+              "meaning": "高带宽内存，通过池化使不同设备能够共享缓存资源。"
+            },
+            {
+              "sym": "Peer-L1",
+              "meaning": "其他设备的一级缓存，通过共享缓存资源替代部分二级缓存回源。"
+            },
+            {
+              "sym": "L2",
+              "meaning": "二级缓存，本地一级缓存未命中时可从该层回源读取所需数据。"
+            },
+            {
+              "sym": "平均 TTFT",
+              "meaning": "从请求发出到收到首个输出 token 的平均时间，单位为 s，是评估预填充侧可持续请求速率的延迟约束。"
+            }
+          ]
         }
       ],
       "table": {
@@ -1573,7 +2611,25 @@
         var texAttr = bl.latex ? ' data-latex="' + esc(bl.latex) + '"' : '';
         inner += '<div class="formula-math"' + texAttr + '><span class="m-fallback">' + escMath(bl.formula || "") + '</span></div>';
       }
-      if (bl.desc) inner += '<p class="formula-desc">' + escMath(bl.desc) + '</p>';
+      if (bl.summary) {
+        inner += '<div class="formula-summary"><span class="fb-tag">总计算说明</span>' + escMath(bl.summary) + '</div>';
+      } else if (bl.desc) {
+        inner += '<p class="formula-desc">' + escMath(bl.desc) + '</p>';
+      }
+      if (bl.params && bl.params.length) {
+        inner += '<div class="formula-params"><div class="formula-params-head">参数含义</div><ul>';
+        bl.params.forEach(function(p) {
+          inner += '<li><span class="p-sym">' + escMath(p.sym) + '</span><span class="p-desc">' + escMath(p.meaning) + '</span></li>';
+        });
+        inner += '</ul></div>';
+      }
+      if (bl.calibration && bl.calibration.steps && bl.calibration.steps.length) {
+        inner += '<div class="formula-calib"><div class="formula-calib-head">' + escMath(bl.calibration.title || "离线标定实验方法") + '</div><ol>';
+        bl.calibration.steps.forEach(function(st) {
+          inner += '<li><strong>' + escMath(st.label) + '：</strong>' + escMath(st.detail) + '</li>';
+        });
+        inner += '</ol></div>';
+      }
       inner += '</div>';
     });
     if (ch.id === "ch1") {
