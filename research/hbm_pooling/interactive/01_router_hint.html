@@ -6,57 +6,100 @@
 <title>01 · Router 前缀归位、负载均衡、Soft Cell 与 HBM 对端命中</title>
 <style>
   :root {
-    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --surface-3: #e2e8f0; --border: #cbd5e1;
     --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-soft: #eff6ff;
     --green: #059669; --green-soft: #ecfdf5; --amber: #d97706; --amber-soft: #fffbeb;
     --purple: #7c3aed; --purple-soft: #f5f3ff; --red: #dc2626; --red-soft: #fef2f2;
+    --cyan: #0891b2; --cyan-soft: #ecfeff; --shadow: 0 2px 10px rgba(15,23,42,.05);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
       --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
       --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
       --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+      --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
     }
   }
   [data-theme="dark"] {
-    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #334155;
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --surface-3: #273449; --border: #334155;
     --text: #f1f5f9; --muted: #94a3b8; --accent: #60a5fa; --accent-soft: #172554;
     --green: #34d399; --green-soft: #064e3b; --amber: #fbbf24; --amber-soft: #451a03;
     --purple: #c084fc; --purple-soft: #2e1065; --red: #f87171; --red-soft: #450a0a;
+    --cyan: #22d3ee; --cyan-soft: #083344; --shadow: 0 2px 12px rgba(0,0,0,.35);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 56px; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.68; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 20px 18px 56px; }
   .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s, color .15s; }
   .btn:hover, .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
   h1 { margin: 0 0 6px; font-size: 21px; }
   .sub { margin: 0 0 16px; font-size: 13.5px; color: var(--muted); }
-  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
-  .stage { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
-  .flow { stroke-dasharray: 7 5; animation: dash 1.1s linear infinite; }
-  @keyframes dash { to { stroke-dashoffset: -24; } }
-  .grid2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-top: 14px; }
-  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
-  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; font-size: 13px; }
-  .box h3 { margin: 0 0 8px; font-size: 14px; }
-  pre { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--accent); line-height: 1.55; }
-  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
 
-  .prose h2 { margin: 0 0 12px; font-size: 17px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
-  .prose h3 { margin: 18px 0 8px; font-size: 15px; }
-  .prose p { margin: 0 0 10px; font-size: 14px; }
-  .prose ul, .prose ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+  @media (max-width: 960px) { .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .tabs { grid-template-columns: 1fr; } }
+  .tab-btn { appearance: none; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 11px; border-radius: 10px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; line-height: 1.32; transition: border-color .15s, background .15s, color .15s, box-shadow .15s; }
+  .tab-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .tab-btn.active { border-color: var(--accent); background: var(--accent); color: #ffffff; box-shadow: 0 3px 10px rgba(37,99,235,.22); }
+  .tab-btn .t-k { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .tab-btn.active .t-k { color: rgba(255,255,255,.86); }
+  .tab-btn .t-t { font-size: 12.6px; font-weight: 700; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+  .stage { width: 100%; height: auto; display: block; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .flow { stroke-dasharray: 7 5; animation: dash 1.15s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+
+  .grid2 { display: grid; grid-template-columns: 1.18fr 1fr; gap: 14px; margin-top: 14px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; font-size: 13px; }
+  .box h3 { margin: 0 0 8px; font-size: 14px; color: var(--text); }
+  pre { margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.8px; white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; color: var(--accent); line-height: 1.56; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+  .pill { font-size: 11.8px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+  .pill.p-green { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+  .pill.p-blue { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .pill.p-amber { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
+
+  .prose-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; padding-bottom: 9px; border-bottom: 1.5px solid var(--border); }
+  .prose-head h2 { margin: 0; font-size: 17px; }
+  .scope-badge { font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 10px; }
+  .prose h3 { margin: 18px 0 8px; font-size: 14.8px; color: var(--text); display: flex; align-items: center; gap: 7px; }
+  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #ffffff; font-size: 11px; font-weight: 800; flex-shrink: 0; }
+  .prose p { margin: 0 0 9px; font-size: 13.6px; }
+  .prose ul, .prose ol { margin: 0 0 10px; padding-left: 20px; font-size: 13.6px; }
   .prose li { margin-bottom: 6px; }
-  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
-  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
-  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
-  th { background: var(--surface-2); font-weight: 700; }
-  .note { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--muted); }
+  .prose code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.2px; background: var(--surface-2); border: 1px solid var(--border); padding: 0.5px 5px; border-radius: 4px; }
+
+  .tbl-title { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .tbl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.3px; background: var(--surface); min-width: 680px; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: middle; line-height: 1.45; }
+  th:last-child, td:last-child { border-right: none; }
+  tr:last-child td { border-bottom: none; }
+  thead th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+  tbody tr:hover td { background: var(--accent-soft); }
+  tbody tr.row-hl td { background: var(--green-soft); font-weight: 600; }
+  tbody tr.row-bad td { background: var(--amber-soft); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .hl-green { color: var(--green); font-weight: 700; }
+  .hl-blue { color: var(--accent); font-weight: 700; }
+  .hl-amber { color: var(--amber); font-weight: 700; }
+  .hl-red { color: var(--red); font-weight: 700; }
+
+  .gain-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 8px 0 10px; }
+  @media (max-width: 720px) { .gain-grid { grid-template-columns: 1fr; } }
+  .gain-box { background: var(--surface-2); border: 1px solid var(--border); border-left: 3.5px solid var(--green); border-radius: 0 9px 9px 0; padding: 10px 13px; font-size: 13px; }
+  .gain-box.b-amber { border-left-color: var(--amber); }
+  .gain-box strong { display: block; margin-bottom: 4px; font-size: 12.8px; color: var(--text); }
+
+  .note { background: var(--surface-2); border-left: 3.5px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0 2px; font-size: 13px; color: var(--muted); line-height: 1.62; }
+  .note strong { color: var(--text); }
+
+  .tab-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -66,18 +109,19 @@
       <a class="btn" href="index.html">← 返回总索引</a>
       <a class="btn" href="00_overall_architecture.html">00 总体方案</a>
       <a class="btn" href="../01_router_prefix_home_and_peer_l1_hint.md" data-md="../01_router_prefix_home_and_peer_l1_hint.md">阅读设计文档</a>
+      <a class="btn" href="09_benchmark_and_production_pitfalls.html">09 实测数据看板</a>
       <a class="btn" href="02_exclusive_gc.html">下一篇：02 Exclusive 与三层水位 →</a>
     </div>
     <button class="btn" id="themeBtn" type="button">明暗主题</button>
   </nav>
 
   <h1>01 · Router 前缀归位、负载均衡、Soft Cell 与 HBM 对端命中（Peer-L1）</h1>
-  <p class="sub">切换下方 5 个路由场景，查看本地前缀键生成、Prefix-Home 归位、拥塞卸载触发 HBM 对端命中、Soft Cell 跨域溢出及 X-Peer-L1-Hint 自指校验的处理流程。</p>
+  <p class="sub">切换下方 5 个技术页签，顶部原理图与底部「问题背景 · 最新工程实现 · 预期收益与边界 · 历史消融与实测数据」同步联动，每个页签仅展示当前技术点的内容。</p>
 
   <div class="tabs" id="tabs"></div>
 
   <section class="card">
-    <svg id="svg" class="stage" viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg"></svg>
+    <svg id="svg" class="stage" viewBox="0 0 940 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="路由与对端命中原理图"></svg>
     <div class="grid2">
       <div class="box">
         <h3 id="scTitle"></h3>
@@ -85,59 +129,13 @@
         <div class="pill-row" id="scMetrics"></div>
       </div>
       <div class="box">
-        <h3>HTTP 请求头与引擎内部参数透传格式</h3>
+        <h3 id="scPayloadTitle">协议头、配置参数与源码执行路径</h3>
         <pre id="scPayload"></pre>
       </div>
     </div>
   </section>
 
-  <article class="card prose">
-    <h2>路由原理与工程设计</h2>
-
-    <h3>一、默认缓存路由在 HBM 池化场景下的局限</h3>
-    <p>在多 Prefill 节点部署（如 2P、4P 到 128P）中，直接启用 HBM 池化并沿用默认路由策略，可能出现以下三类问题。</p>
-    <ul>
-      <li><strong><code>missing_tokens</code> 导致路由退化为无前缀感知路由</strong>。原有 <code>cache_aware</code> 策略通过 HTTP 调用引擎的 <code>/v1/chat/completions/render</code> 接口获取 token 序列。若引擎未启用 <code>--enable-scale-out</code>（返回 403），或高并发下请求渲染超时（默认 5000ms），Router 会将该请求计入 <code>missing_tokens</code>，仅按最小负载选择节点。在 32 卡高负载基线测试中，此类请求占比为 45.6%。</li>
-      <li><strong>冷前缀分散写入与节点负载倾斜</strong>。当使用同一新系统提示词的请求随机分发到多个 Prefill 节点时，各节点会重复计算相同前缀，并在各自的 HBM 中保存冗余副本。若前缀归位策略缺少负载均衡约束，大部分长请求可能集中到单个 Prefill 节点，导致该节点的 HBM 容量提前触顶并触发淘汰。实测中，两个 Prefill 节点之间的负载不均度曾达到 41%。</li>
-      <li><strong>拥塞卸载后未传递热点前缀块的缓存位置</strong>。即使 Router 已知 P0 缓存了目标前缀，当 P0 过载、请求改派至空闲的 P1 时，若未传递对端地址，P1 仍无法确定应从哪个 Prefill 节点的 HBM 读取 KV，只能向集群内所有 Peer 广播 <code>probe</code> 请求。在 1024 卡（128 个 Peer）规模下，全集群广播探测会产生较高的控制面开销。</li>
-    </ul>
-
-    <h3>二、前缀感知路由的四项核心机制</h3>
-    <ol>
-      <li><strong>本地前缀键生成（零 RPC，<code>--local-prefix-keying</code>）</strong>。<code>vllm-router</code> 根据请求消息结构在本地生成确定性的前缀哈希键，无需通过 HTTP 调用 <code>/render</code> 接口。同时将前缀准备超时配置调整为 <code>--prefix-preparation-timeout-ms 30000</code>。在 32 卡和 64 卡高负载压测中，<code>missing_tokens</code> 请求占比均降至 <strong>0.0%</strong>。</li>
-      <li><strong>基于 Rendezvous 哈希的 <code>Prefix-Home</code> 归位与负载均衡约束</strong>。对于未命中基数树（Radix Tree）的冷前缀，Router 根据前 N 个前缀块（<code>--prefix-home-tokens</code>）计算 Rendezvous 哈希，选出归属节点（Home）。若 Home 的负载未超过 <code>min_load + --prefix-home-load-slack</code>，则将请求路由至 Home，使相同冷前缀的请求集中到同一节点，减少 HBM 中的冗余副本。实机调优时，采用更保守的 token 负载卸载阈值（<code>balance_abs_threshold=64, balance_rel_threshold=1.5</code>），并完善负载均衡约束。多个 Prefill 节点之间的请求吞吐量不均度从 ~41% 降至 <strong>2.5% 以内</strong>。</li>
-      <li><strong>拥塞卸载触发 HBM 对端命中（<code>X-Peer-L1-Hint</code>）</strong>。当热点节点拥塞、Router 将请求改派至空闲节点 P1 时，仅向 Prefill 节点（或 Regular 混布节点）发送包含对端地址提示的请求头 <code>X-Peer-L1-Hint: http://&lt;host&gt;:&lt;port&gt;[@&lt;dp_rank&gt;]</code>。vLLM V1 OpenAI 接口入口校验请求头的长度（&le; 512B）及字符可打印性，校验通过后将提示值写入 <code>kv_transfer_params["peer_l1_hint"]</code>。PeerScheduler 优先向指定对端发起 <strong>1 次单播探测</strong>。若命中，则从对端 HBM 读取 KV，并跳过对其余 Peer 的扇出探测。</li>
-      <li><strong>1024 卡规模下的两级软分域（<code>Soft Cell</code>）</strong>。在包含上百个节点的超节点部署中，分域硬隔离可能导致拥塞域内的请求持续排队，而其他域仍有空闲资源。Soft Cell 采用两级 Rendezvous 哈希，先选择归属域（Home Cell），再选择域内归属节点。请求优先在同一高速互联域（HCCS Cell）内完成归位和拥塞卸载。整域过载时，请求自动溢出至有可用容量的其他域。配置项 <code>--cross-cell-peer-l1-hint</code>（默认关闭）控制是否发送跨域 Hint，以限制跨域对端 HBM 读取对 RoCE 带宽的占用。</li>
-    </ol>
-
-    <h3>三、接口校验与 URL 规范化</h3>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:24%">约束项</th>
-          <th>实现方式与设计依据</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>禁止 Hint 指向目标节点自身</td>
-          <td>Router 在转发请求前检查 <code>target_worker.url() == hint</code>。若条件成立，则移除对应请求头，避免目标节点向自身发起探测。</td>
-        </tr>
-        <tr>
-          <td>禁止向 Decode 发送 Hint</td>
-          <td>在 Prefill 与 Decode 分离（PD 分离）部署中，Router 向 Decode 集群转发请求时不附带 <code>X-Peer-L1-Hint</code>，避免误触发 Decode 端的跨节点读取逻辑。</td>
-        </tr>
-        <tr>
-          <td>保留 <code>@dp_rank</code></td>
-          <td>在 DP&gt;1 的部署中，多个数据并行（DP）进程可能共用同一宿主机端口。<code>normalize_peer_http_url</code> 保留 URL 末尾的 <code>@dp_rank</code>，确保通过反向索引查询到的 ZMQ 探测地址与目标 DP 进程一一对应。</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <div class="note">
-      <strong>实测结果</strong>　在 32 卡 1200s 压测中，启用本地前缀键生成和基于 Hint 的单播探测后，<code>missing_tokens</code> 请求占比从 45.6% 降至 0.0%，Peer-L1 探测总数减少 53.4%，探测延迟 P50 从 86.7ms 降至 36.7ms。在 64 卡全栈压测中，131 次基于 Hint 的 HBM 对端命中均跳过了全集群广播探测，跳过率为 100%。
-    </div>
-  </article>
+  <article class="card prose" id="detailPanel"></article>
 </div>
 
 <script>
@@ -148,88 +146,589 @@
     a.setAttribute("href", isWeb ? (md === "../README.md" ? "../" : md.replace(/\.md$/, "")) : md);
   });
 
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderTableHtml(tbl) {
+    var out = "";
+    if (tbl.title) out += '<div class="tbl-title">' + esc(tbl.title) + '</div>';
+    out += '<div class="tbl-scroll"><table><thead><tr>';
+    tbl.headers.forEach(function(h, idx) {
+      var cls = tbl.numCols && tbl.numCols.indexOf(idx) >= 0 ? ' class="num"' : "";
+      out += '<th' + cls + '>' + esc(h) + '</th>';
+    });
+    out += '</tr></thead><tbody>';
+    tbl.rows.forEach(function(r) {
+      var trCls = r.cls ? (' class="' + r.cls + '"') : "";
+      out += '<tr' + trCls + '>';
+      r.cells.forEach(function(c, idx) {
+        var isObj = c && typeof c === "object";
+        var txt = isObj ? c.t : c;
+        var clsList = [];
+        if (tbl.numCols && tbl.numCols.indexOf(idx) >= 0) clsList.push("num");
+        if (isObj && c.cls) clsList.push(c.cls);
+        out += '<td' + (clsList.length ? ' class="' + clsList.join(" ") + '"' : "") + '>' + esc(txt) + '</td>';
+      });
+      out += '</tr>';
+    });
+    out += '</tbody></table></div>';
+    return out;
+  }
+
   var SCENARIOS = [
     {
       id: "shed",
-      tab: "1. HBM 对端命中（Peer-L1）",
-      title: "拥塞卸载触发 HBM 对端命中：P1 根据 X-Peer-L1-Hint 单播探测 P0",
-      desc: "vllm-router 通过 --local-prefix-keying 在本地生成前缀键，无需 RPC。Radix Tree 查询结果显示 P0@0 缓存了目标长前缀，但该节点已过载（load=18）。Router 将请求改派至空闲的 P1@1（load=2），并写入请求头 X-Peer-L1-Hint: http://prefill-0:19271@0。P1 优先向 P0 发起单播探测，命中后通过 HCCS 读取 P0 HBM 中的 KV，跳过对其余 Peer 的扇出探测。",
-      metrics: ["RPC 探测：1 次单播（100% 跳过广播探测）", "missing_tokens: 0.0%", "探测延迟 P50：-57.7%"],
-      payload: "POST http://prefill-1:19271/v1/chat/completions\nX-Peer-L1-Hint: http://prefill-0:19271@0\n\n# vLLM V1 OpenAI Entrypoint 透传:\nrequest.kv_transfer_params['peer_l1_hint'] = 'http://prefill-0:19271@0'\n\n# PeerScheduler._probe():\nhint_probe_total += 1 -> unicast probe P0@0 -> HIT -> hint_fanout_skipped += 1",
-      p0Load: "load=18 (拥塞)", p1Load: "load=2 (卸载目标)", p2Load: "load=6 (Cell-1)",
-      p0Style: "amber", p1Style: "green", p2Style: "muted",
-      arrows: [
-        { d: "M 225 110 L 375 180", color: "#2563eb", label: "HTTP + X-Peer-L1-Hint: P0@0", lx: 245, ly: 162 },
-        { d: "M 495 150 L 495 106", color: "#d97706", label: "1 次单播探测 + HCCS 读取", lx: 505, ly: 132 },
-        { d: "M 615 185 L 725 185", color: "#059669", label: "跳过广播 (0 RPC)", lx: 622, ly: 175, dashed: false, faint: true }
-      ]
+      kicker: "核心机制 01",
+      tab: "拥塞卸载与 HBM 对端命中",
+      scope: "仅展示：X-Peer-L1-Hint 与 Hint-First 单播探测",
+      title: "拥塞卸载触发 HBM 对端命中：P1 凭 X-Peer-L1-Hint 单播探测 P0 并跳过广播",
+      desc: "当热点节点 P0 拥塞被 Router 泄压改派至空闲节点 P1 时，vllm-router 按三种触发原因注入 X-Peer-L1-Hint。vLLM V1 入口透传至 kv_transfer_params['peer_l1_hint']，PeerScheduler 先对目标对端发起 1 次单播探测；命中块数与覆盖率达标后直接跳过对其余 Peer 的全量广播，走 HCCS DMA 直拉 P0 HBM KV。",
+      metrics: [
+        { t: "64 卡实测跳过广播：100%", cls: "p-green" },
+        { t: "32 卡探测总量：-53.4% / P50 -57.7%", cls: "p-blue" },
+        { t: "64 卡 L2 命中：13.75% → 3.79%–4.26%", cls: "p-green" },
+        { t: "冷未命中 RPC：PlacementTable 0 RPC", cls: "p-amber" }
+      ],
+      payloadTitle: "Hint 触发条件、透传协议与 PeerScheduler 执行路径",
+      payload: "# Router 三类注入原因 (vllm_router_peer_l1_hint_emitted_total)\n" +
+        "#   1) load_imbalance         全局失衡改派，指向 best_rate 最高或有缓存的 Home\n" +
+        "#   2) prefix_home_overload   Home 过载泄压，指向最热非自身节点（无缓存不发）\n" +
+        "#   3) prefix_home_warm_peer  归位 Home 但其他对端有更热前缀时附带提示\n" +
+        "POST http://prefill-1:19271/v1/chat/completions\n" +
+        "X-Peer-L1-Hint: http://prefill-0:19271\n\n" +
+        "# vLLM V1 Entrypoint -> kv_transfer_params['peer_l1_hint']\n" +
+        "# PeerScheduler._probe()  [hint_skip_fanout=True, inline_probe_wait_ms=50.0]\n" +
+        "hint_eps = resolve_peer_hints(peer_hint)   # 支持 @dp_rank 与裸 host:port\n" +
+        "if h_len >= effective_min_blocks and coverage >= hint_min_coverage:\n" +
+        "    skip_all_fanout = True                 # 跳过其余所有 Peer 广播\n" +
+        "# 未命中回退: PlacementTable Top-2 -> O(1) 冷未命中 0 RPC -> 1.5s 负缓存",
+      problems: [
+        "<strong>拥塞泄压导致缓存位置信息丢失：</strong>Router 的 Radix Tree 已经记录前缀热副本在 P0，但 P0 过载后将请求改派到 P1 时，若不携带对端地址，P1 只能盲目向集群内所有其他 Peer 广播 <code>probe</code>。",
+        "<strong>大规模集群下的探测风暴：</strong>在 64 卡、128 卡乃至 1024 卡（上百个 Peer）部署中，全集群扇出探测会显著抬高 ZMQ 控制面尾延迟，甚至挤占主调度线程与网络带宽。",
+        "<strong>冷未命中与重复等待放大排队：</strong>对端确实没有目标块的冷请求若每次都全量广播，且引擎准入重查时缺乏负缓存保护，会产生大量无效 RPC 与重复阻塞。"
+      ],
+      impl: [
+        "<strong>Router 三类精确 Hint 触发（<code>cache_aware.rs</code>）：</strong><code>select_prepared_with_hint()</code> 在三种场景下注入 <code>X-Peer-L1-Hint</code> 并打点 <code>reason</code> 标签——<code>load_imbalance</code>（全局失衡改派）、<code>prefix_home_overload</code>（归属节点过载泄压）与 <code>prefix_home_warm_peer</code>（请求已归位 Home 但此前泄压已在另一对端留下更热前缀）。<strong>纯冷未命中（<code>best_rate == 0.0</code>）严格抑制发送 Hint</strong>，避免无效单播。",
+        "<strong>Phase A1 Hint-First 单播探测（<code>scheduler.py</code>）：</strong><code>PeerScheduler._probe()</code> 调用 <code>resolve_peer_hints(peer_hint)</code>（同时兼容精确 <code>@dp_rank</code> 与单机自动发现的裸 <code>host:port</code> 提示），先向目标对端发起 <strong>1 次单播 RPC</strong>，并记录 <code>hint_probe_total</code> / <code>hint_probe_hit</code>。",
+        "<strong>覆盖率门控跳过广播（<code>hint_skip_fanout=True</code>）：</strong>当单播命中块数满足 <code>h_len &gt;= _effective_min_blocks(h_ep)</code> 且覆盖率满足 <code>h_len / missing_blocks &gt;= hint_min_coverage</code> 时，置位 <code>skip_all_fanout = True</code>，直接跳过对其余所有 Peer 的扇出探测并计数 <code>hint_fanout_skipped</code>。",
+        "<strong>四级快速回退链路（未命中或 Hint 缺失时）：</strong>① <strong>PlacementTable Top-2 优先</strong>（仅查 <code>roles={'full'}</code> 前 2 个高置信候选）；② <strong>O(1) 冷未命中 0 RPC 跳过</strong>（<code>has_any_present(ep, sample_keys) is False</code> 时直接免发 RPC）；③ <strong>1.5 s 短 TTL 负缓存</strong>（<code>probe_miss_cache_ttl_s</code>，一旦 Hint 变化或索引出现新键立即失效）；④ <strong>50 ms 内联等待预算</strong>（<code>inline_probe_wait_ms=50.0</code>，避免高频慢探测阻塞调度器）。",
+        "<strong>跨层 Full-First 优先级与数据面拉取：</strong>先探测 Full Prefill 节点并计算剩余未覆盖尾部 <code>uncovered_suffix_blocks</code>，仅在必要时补充探测 Decode 节点。命中后通过 HCCS DMA 直接拉取对端 HBM KV（64 卡稳态中位带宽达 <strong>31.2–32.8 GB/s</strong>）。"
+      ],
+      benefits: [
+        { t: "预期收益：控制面开销收敛", d: "单播替代全集群广播，将 Peer 探测次数从 O(N) 降至 O(1)，冷未命中经 PlacementTable 与负缓存过滤后趋近 0 RPC。" },
+        { t: "预期收益：压降共享 L2 回源压力", d: "拥塞泄压的请求直接从对端 HBM 拉取热 KV，显著减少对共享 L2 DRAM 的回源次数与带宽争抢，并在窄 L2 配额下保持总命中率不跌。" },
+        { t: "边界与代价：P 侧 HBM 内部重复略升", d: "对端拉取的 KV 会在目标 P 本地 HBM 落地使用，因此 64 卡稳态下 P 侧 HBM 内部重复率由 17.91% 略升至 19.73%–21.41%，属于以可控热副本换取低回源延迟的合理权衡。", cls: "b-amber" },
+        { t: "边界与代价：跨机带宽与冷却保护", d: "单播目标若处于冷却态（<code>_is_endpoint_cooled_down</code>）或已失联，立即无缝回退至常规探测或共享 L2 回源，保证请求零失败。" , cls: "b-amber" }
+      ],
+      tables: [
+        {
+          title: "表 1 · 64 卡 1P1D（4×8 卡 P DP4 + 32 卡 D DP8，240 并发请求数，20 min，稳态 ≥300 s）对端命中与回源对照",
+          headers: ["配置方案", "稳态 RPS", "TTFT Avg (ms)", "本地 L1", "Peer-L1", "共享 L2 命中", "DMA 量 / 中位带宽", "Hints / 真实 RPC/req", "L2 峰值 (GiB)", "镜像占 P"],
+          numCols: [1, 2, 3, 4, 5, 8, 9],
+          rows: [
+            { cells: ["无池化基线（135G/卡，默认路由）", "8.850", "4,838", "81.70%", "0.00%", "13.75%", "—", "— / —", "1,446.5", "97.50%"] },
+            { cls: "row-hl", cells: ["HBM 池化 · 135G/卡标准 L2", { t: "8.897 (+0.53%)", cls: "hl-blue" }, { t: "4,674 (-3.39%)", cls: "hl-green" }, "84.88%", { t: "6.39%", cls: "hl-green" }, { t: "4.26% (-69.0%)", cls: "hl-green" }, "376.1 GiB / 31.9 GB/s", "724 / 0.173", "1,074.6 (-25.7%)", "53.29%"] },
+            { cls: "row-hl", cells: ["HBM 池化 · 36G/卡极窄 L2（吞吐最优）", { t: "8.958 (+1.22%)", cls: "hl-blue" }, { t: "4,524 (-6.50%)", cls: "hl-green" }, "85.42%", { t: "5.94%", cls: "hl-green" }, { t: "4.17% (-69.7%)", cls: "hl-green" }, "378.6 GiB / 31.2 GB/s", "707 / 0.168", "939.6 (-35.0%)", "48.13%"] },
+            { cls: "row-hl", cells: ["HBM 池化 · 36G/卡极窄 L2（低重放收敛）", { t: "8.917 (+0.76%)", cls: "hl-blue" }, "4,727 (-2.30%)", "85.86%", { t: "5.75%", cls: "hl-green" }, { t: "3.79%", cls: "hl-green" }, "326.6 GiB / 32.8 GB/s", "669 / 0.157", "924.7 (-36.1%)", "46.32%"] }
+          ]
+        },
+        {
+          title: "表 2 · 历史专项探测效率验证（32 卡与 64 卡）",
+          headers: ["测试规模与场景", "核心观测指标", "对照前 / 基线", "启用 Hint 单播后", "变化说明"],
+          rows: [
+            { cells: ["32 卡长稳态（240 并发请求数，20 min）", "Peer 探测总数", "9,283 次（折算）", { t: "4,326 次", cls: "hl-green" }, "-53.4%"] },
+            { cells: ["32 卡长稳态（240 并发请求数，20 min）", "Peer 探测延迟 P50", "86.7 ms", { t: "36.7 ms", cls: "hl-green" }, "-57.7%"] },
+            { cls: "row-hl", cells: ["64 卡 4P 对端命中专项组", "hint_fanout_skipped / hint_probe_hit", "—", { t: "52 / 52（100%）", cls: "hl-green" }, "全部命中均跳过广播"] },
+            { cls: "row-hl", cells: ["64 卡全栈叠加专项组", "hint_fanout_skipped / hint_probe_hit", "—", { t: "131 / 131（100%）", cls: "hl-green" }, "复用 8.69M tokens"] }
+          ]
+        }
+      ],
+      note: "<strong>结论要点：</strong>在 64 卡多 DP（4×8 卡 P DP4）稳态压测中，结合 Hint 单播、PlacementTable Top-2 过滤与 1.5 s 负缓存后，每请求平均真实 RPC 探测仅 <strong>0.157–0.173 次/req</strong>（相比无优化时的全扇出大幅收敛），并使共享 L2 命中由 13.75% 降至 3.79%–4.26%。"
     },
     {
       id: "home",
-      tab: "2. 冷前缀归位（Prefix-Home）",
-      title: "冷前缀未命中 Radix Tree 时，通过 Rendezvous 哈希选择归属节点",
-      desc: "系统提示词首次出现或集群冷启动时，Router 根据前 N 个前缀块计算 Rendezvous 哈希，确定归属节点 Home=P0@0。若 P0 的负载未超过 min_load + slack，则将请求直接路由至 P0，使相同前缀的请求集中到同一节点，减少多个 Prefill 节点 HBM 中的冗余副本。",
-      metrics: ["路由决策：outcome='prefix_home'", "节点间负载不均度：< 2.5%", "自指校验：target == home 时不发送 Hint"],
-      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（target == home 时自动移除）\n\n# Router Metrics:\nvllm_router_prefix_home_decisions_total{outcome='home'} += 1\nvllm_router_peer_l1_hint_emitted_total += 0",
-      p0Load: "load=4 (归属节点)", p1Load: "load=3 (空闲)", p2Load: "load=5 (Cell-1)",
-      p0Style: "green", p1Style: "muted", p2Style: "muted",
-      arrows: [
-        { d: "M 225 90 L 375 78", color: "#059669", label: "前缀归位 → P0@0", lx: 245, ly: 72 }
-      ]
+      kicker: "核心机制 02",
+      tab: "冷前缀归位与负载均衡",
+      scope: "仅展示：Prefix-Home、计载方式与平衡阈值",
+      title: "冷前缀归位（Prefix-Home）+ 请求计数负载均衡：兼顾局部性与分片均衡",
+      desc: "当冷前缀尚未命中 Radix Tree 时，Router 按前 256 个 token 计算 Rendezvous 哈希选出归属节点 Home。仅当 Home 负载不超过 min_load + slack（4）且全局未触发失衡阈值（max-min > 64 且 max > 1.5×min，采用请求数计载 token_unit=0）时归位；否则泄压至最闲节点并附带 Hint，同时 Decode 端保持轮询解耦。",
+      metrics: [
+        { t: "56 卡硬亲和反例：ITL P99 +56.77%", cls: "p-amber" },
+        { t: "64 卡 token 加权反例：RPS -21.5%", cls: "p-amber" },
+        { t: "生产甜点：bal_abs=64 / slack=4 / unit=0", cls: "p-green" },
+        { t: "32 卡 2P 不均度：~41% → <2.5%", cls: "p-blue" }
+      ],
+      payloadTitle: "Prefix-Home 决策条件与实测最优启动参数",
+      payload: "# vllm-router 生产甜点参数（64 卡 4×8 卡 P DP4 验证最优）:\n" +
+        "--prefill-policy cache_aware --decode-policy round_robin --session-affinity off\n" +
+        "--prefix-home-tokens 256 --prefix-home-load-slack 4\n" +
+        "--prefill-load-token-unit 0            # 严禁按 token 加权，改按请求数计载\n" +
+        "--cache-threshold 0.3 --balance-abs-threshold 64 --balance-rel-threshold 1.5\n\n" +
+        "# cache_aware.rs 决策优先级:\n" +
+        "if max - min > bal_abs && max > min * bal_rel:  # 全局失衡 -> load_imbalance + Hint\n" +
+        "elif best_rate > cache_threshold:               # 局部命中 -> prefix_hit\n" +
+        "elif load(home) <= min + prefix_home_load_slack:# 冷前缀归位 -> pinned\n" +
+        "else:                                           # Home 过载 -> overload_shed + Hint",
+      problems: [
+        "<strong>冷前缀散写浪费 HBM 容量：</strong>多个携带相同新系统提示词的并发请求若随机分散到不同 Prefill 节点，同一段前缀会被重复计算并在多机 HBM 驻留多份副本（56 卡纯均衡路由下 88.84% 的多轮块跨 ≥2 个 P 漂移）。",
+        "<strong>硬会话亲和拖垮 Decode 尾延迟：</strong>若为了压低冗余而对 P 与 D 均做无泄压硬绑定，热点会话会在少数实例堆积；56 卡实测 ITL P99 恶化 +56.77%。",
+        "<strong>错误计载或过激阈值诱发误泄压雪崩：</strong>在 64 卡长短混跑场景下，按 token 加权计载（<code>--prefill-load-token-unit 16384</code>）或将 <code>bal_abs</code> 设得过小（如 6），会把正常长请求误判为节点过载，频繁触发跨机改派与 Peer-L1 搬运，反而把吞吐拖低 6%–21.5%。"
+      ],
+      impl: [
+        "<strong>Rendezvous 哈希冷前缀归位（<code>cache_aware.rs</code> / <code>pd/stage.rs</code>）：</strong>针对未命中 Radix Tree 的冷前缀，取前 <code>--prefix-home-tokens 256</code> 个 token 计算最高随机权重（HRW）归属节点。覆盖 <code>cache_aware</code>、<code>kv_aware</code> 与 Regular 混布三种策略。",
+        "<strong>双层负载均衡门控：</strong>① 全局失衡判断 <code>max - min &gt; balance_abs_threshold (64) &amp;&amp; max &gt; min * balance_rel_threshold (1.5)</code>；② 归位宽容判断 <code>load(home) &lt;= min_load + prefix_home_load_slack (4)</code>。两者均未越界时归位（<code>outcome='pinned'</code>），否则泄压至最闲节点（<code>outcome='overload_shed'</code>）并附带 <code>X-Peer-L1-Hint</code>。",
+        "<strong>请求数计载替代 token 加权（<code>--prefill-load-token-unit 0</code>）：</strong>长上下文单请求可达数十万 token，启用 token 加权会把单条正常长请求放大成十几倍「虚假队列深度」，破坏局部性。置为 <code>0</code> 后统一以在途请求数计载。",
+        "<strong>回位重拉提示（<code>prefix_home_warm_peer</code>）：</strong>若先前拥塞泄压已在另一节点留下更热前缀（<code>best_rate &gt; home_rate</code>），当 Home 负载回落、新请求重新归位至 Home 时，Router 会自动附带指向更热对端的 Hint，由 Home 通过 HCCS 拉回热 KV。",
+        "<strong>Decode 侧轮询解耦（<code>--decode-policy round_robin --session-affinity off</code>）：</strong>Prefix-Home 仅作用于 Prefill 侧以收敛写入与提升 L1，Decode 侧维持无亲和轮询，确保各 DP 副本并发均衡，避免 ITL P99 尾延迟劣化。"
+      ],
+      benefits: [
+        { t: "预期收益：显著收敛跨节点重复与回源", d: "冷前缀与多轮会话自然收敛至归属节点，减少多机重复物化，将 64 卡本地 L1 命中率由 81.70% 提升至 84.88%–85.86%。" },
+        { t: "预期收益：避免热倾斜与误泄压双输", d: "<code>bal_abs=64 / slack=4 / unit=0</code> 位于局部性与均衡性甜点区：既避免 slack=8 的 37% 分片偏斜，也避免 unit=16384 或 bal_abs=6 的雪崩式跨机 DMA。" },
+        { t: "边界与代价：参数需与并发请求数匹配", d: "64 卡 240 并发请求数下 <code>bal_abs=64</code> 对应单 P 均载以上的大幅偏离才触发全局泄压；若部署规模或并发显著下降，需同步核验分片偏斜与泄压比例。", cls: "b-amber" },
+        { t: "边界与代价：纯硬亲和不可用于生产", d: "如 56 卡对照所示，缺少泄压阈值时虽然 Inter-P 冗余可降 70.4%，但会牺牲 Decode 尾延迟稳定性，必须保留全局失衡泄压与 Decode 轮询解耦。", cls: "b-amber" }
+      ],
+      tables: [
+        {
+          title: "表 1 · 56 卡 3P1D（3×8P + 1×32D，420 并发请求数，25 min）：纯均衡路由 vs 无泄压硬会话亲和",
+          headers: ["路由模式", "稳态 RPS", "本地 L1", "总命中", "Inter-P 重复", "多轮跨 ≥2P 漂移", "TTFT Avg / P99 (ms)", "ITL P50 / P99 (ms)"],
+          numCols: [1, 2, 3],
+          rows: [
+            { cells: ["纯均衡路由（无亲和）", "12.54", "5.93%", "95.83%", "3.71%（23.92 GiB）", "88.84%（全 3P 71.17%）", "5,622 / 56,802", "11.99 / 20.25"] },
+            { cls: "row-bad", cells: ["纯会话亲和（硬绑定无泄压）", "12.55", { t: "18.6% (3.14×)", cls: "hl-green" }, "96.04%", { t: "1.10% (-70.4%)", cls: "hl-green" }, { t: "0.00%", cls: "hl-green" }, "5,152 (-8.35%) / 46,508 (-18.12%)", { t: "12.10 / 31.74 (+56.77%)", cls: "hl-red" }] }
+          ]
+        },
+        {
+          title: "表 2 · 64 卡 1P1D（4×8 卡 P DP4，240 并发请求数，20 min）：计载方式与负载均衡阈值历史消融",
+          headers: ["配置（token_unit / bal_abs / slack）", "稳态 RPS", "TTFT Avg / P50 (ms)", "本地 L1", "Peer-L1", "DMA (GiB) / 带宽", "Pinned / Shed / Hints", "P 分片最大偏斜"],
+          numCols: [1, 3, 4, 7],
+          rows: [
+            { cells: ["默认 cache_aware（无 Home / Hint，64）", "8.850", "4,838 / 2,816", "81.70%", "0.00%", "—", "— / — / —", "17.3%"] },
+            { cls: "row-bad", cells: ["Token 加权计载（16384 / 64 / 4）", { t: "6.948 (-21.5%)", cls: "hl-red" }, "9,299 / 5,550", "59.95%", "25.11%", "1,229 / 25.0 GB/s", "451 / 776 / 2,002", "22.9%"] },
+            { cls: "row-bad", cells: ["过激均衡阈值（0 / 6 / 6）", { t: "8.320 (-6.0%)", cls: "hl-amber" }, "6,975 / 3,761", "67.30%", "18.87%", "1,071 / 25.2 GB/s", "1,252 / 50 / 1,707", "9.1%"] },
+            { cells: ["偏紧均衡阈值（0 / 20 / 2）", "8.666 (-2.1%)", "5,225 / 2,810", "81.27%", "9.79%", "590 / 31.1 GB/s", "1,008 / 623 / 976", "6.8%"] },
+            { cls: "row-bad", cells: ["偏松归位宽容（0 / 64 / 8）", "8.779 (-0.8%)", "5,093 / 3,408", "84.80%", "4.77%", "269 / 31.6 GB/s", "1,530 / 311 / 594", { t: "37.0%", cls: "hl-red" }] },
+            { cls: "row-hl", cells: ["生产甜点 · 135G L2（0 / 64 / 4）", { t: "8.897 (+0.53%)", cls: "hl-blue" }, { t: "4,674 / 2,706", cls: "hl-green" }, "84.88%", "6.39%", "376 / 31.9 GB/s", "1,273 / 482 / 724", "13.3%"] },
+            { cls: "row-hl", cells: ["生产甜点 · 36G 吞吐最优（0 / 64 / 4）", { t: "8.958 (+1.22%)", cls: "hl-blue" }, { t: "4,524 / 2,780", cls: "hl-green" }, "85.42%", "5.94%", "379 / 31.2 GB/s", "1,273 / 474 / 707", "14.1%"] }
+          ]
+        }
+      ],
+      note: "<strong>消融启示：</strong>64 卡历史调优明确了三条铁律——① <code>token_unit=16384</code> 引发 1.23 TiB 级误泄压（<code>1.251 RPC/req</code>），RPS 跌去 21.5%；② <code>bal_abs=6</code> 过于敏感，DMA 仍达 1.07 TiB；③ <code>slack=8</code> 虽将 DMA 压低至 269 GiB，却导致 P 分片最大偏斜飙至 37.0%。只有 <code>token_unit=0 / bal_abs=64 / slack=4</code> 同时压住偏斜（9.4%–14.1%）、维持高 L1（84.9%–85.9%）并反超无池化吞吐。另注：早期 32 卡 2P 调优中，保守平衡阈值已将节点吞吐不均度从 ~41% 降至 2.5% 以内。"
     },
     {
       id: "hit",
-      tab: "3. 本地 HBM 命中",
-      title: "Radix Tree 命中 P0 且负载未超阈值：复用本地 HBM 中的 KV",
-      desc: "P0@0 已缓存目标热点前缀且队列未过载。Router 将请求直接路由至 P0@0，由该节点复用本地 HBM 中的 KV，无需跨节点探测或 KV 传输。该路径的端到端开销最低。",
-      metrics: ["跨节点 KV 传输量：0 B", "路由决策：outcome='prefix_hit'", "端到端开销：最低"],
-      payload: "POST http://prefill-0:19271/v1/chat/completions\n# 未附带 X-Peer-L1-Hint（本地 HBM 命中）\n\n# Router Metrics:\nvllm_router_prefix_routing_decisions_total{outcome='prefix_hit'} += 1",
-      p0Load: "load=5 (本地命中)", p1Load: "load=4", p2Load: "load=6",
-      p0Style: "blue", p1Style: "muted", p2Style: "muted",
-      arrows: [
-        { d: "M 225 90 L 375 78", color: "#2563eb", label: "本地命中 → P0@0", lx: 255, ly: 72 }
-      ]
+      kicker: "核心机制 03",
+      tab: "零 RPC 本地前缀键与本地命中",
+      scope: "仅展示：--local-prefix-keying 与 prefix_hit",
+      title: "本地前缀键生成（0 RPC）：消除 missing_tokens 退化，稳住本地 HBM 命中",
+      desc: "原有 cache_aware 依赖 HTTP 调用 /v1/chat/completions/render 获取 token 序列，一旦未开 scale-out（403）或高并发排队超时（5 s），会退化为无前缀感知的盲路由（missing_tokens 达 45.6%–100%）。启用 --local-prefix-keying 后，Router 在 Rust 本地零 RPC 生成确定性前缀键，直接匹配 Radix Tree 命中本地 HBM。",
+      metrics: [
+        { t: "missing_tokens：45.6% → 0.0%", cls: "p-green" },
+        { t: "/render RPC 往返：0 次", cls: "p-blue" },
+        { t: "64 卡 L1 命中：81.70% → 85.86%", cls: "p-green" },
+        { t: "跨节点传输：0 B（本地直命中）", cls: "p-green" }
+      ],
+      payloadTitle: "本地前缀键、超时容错与部分候选容忍参数",
+      payload: "# Router 启动开关:\n" +
+        "--local-prefix-keying                  # Rust 本地确定性哈希键，0 /render RPC\n" +
+        "--prefix-preparation-timeout-ms 30000  # 回退 render 超时由 5 s 放宽至 30 s\n" +
+        "--cache-threshold 0.3                  # best_rate > 0.3 判定为有效 prefix_hit\n" +
+        "# 引擎侧配合开启 --enable-scale-out（防止兼容回退时返回 HTTP 403）\n\n" +
+        "# cache_aware.rs 部分候选容忍:\n" +
+        "# 若仅部分健康节点完成 render，同构模型节点自动复用 shared_keys 计算命中率;\n" +
+        "# 仅当所有健康节点均无可用前缀键时，才计入 outcome='missing_tokens'",
+      problems: [
+        "<strong><code>missing_tokens</code> 导致前缀路由大面积失效：</strong>原有 <code>cache_aware</code> 策略每次转发前都通过 HTTP 调用 Prefill 的 <code>/v1/chat/completions/render</code>。若引擎未开 <code>--enable-scale-out</code> 会直接返回 403（100% 退化）；即便开启，高并发下渲染排队超过默认 <code>5000 ms</code> 也会超时退化为纯 <code>least_loaded</code> 盲路由。",
+        "<strong>局部节点抖动连带拖垮整次前缀判定：</strong>旧逻辑中单个候选节点准备失败可能令整次选路放弃前缀匹配，丢失其余健康节点上已命中的热 HBM 缓存。",
+        "<strong>跨节点与 L2 回源被无谓放大：</strong>一旦退化为盲路由，本可直接命中本地 HBM 的请求被散射至其他节点，同时推高 Peer-L1 拉取量与共享 L2 DRAM 回源流量。"
+      ],
+      impl: [
+        "<strong>Rust 本地零 RPC 前缀键（<code>--local-prefix-keying</code>）：</strong><code>vllm-router</code> 直接依据请求体对话消息结构在本地生成确定性前缀哈希键，彻底移除关键路径上的 <code>/render</code> HTTP 往返延迟与高并发排队超时。",
+        "<strong>双路径容错与超时放宽：</strong>在需要回退到 <code>/render</code> 的场景下，引擎侧配合开启 <code>--enable-scale-out</code>，并将 Router <code>--prefix-preparation-timeout-ms</code> 由默认 <code>5,000 ms</code> 放宽至 <code>30,000 ms</code>。",
+        "<strong>部分候选成功容忍（<code>shared_keys</code>）：</strong>在 <code>select_prepared_with_hint()</code> 中，若仅部分健康节点返回了前缀键，同构模型节点直接复用 <code>prepared.model_keys</code> 中的 <code>shared_keys</code> 完成 Radix Tree 匹配度计算；仅当健康节点可用键数为 0 时才回落至 <code>missing_tokens</code>。",
+        "<strong>最优本地命中直派（<code>prefix_hit</code>）：</strong>全局负载均衡且 <code>best_rate &gt; cache_threshold (0.3)</code> 时，在最高匹配度节点集合中选取负载最低的节点直派，不附带 <code>X-Peer-L1-Hint</code>，零 RPC、零跨节点 KV 拷贝。"
+      ],
+      benefits: [
+        { t: "预期收益：路由决策零退化", d: "在 32 卡与 64 卡高并发压测中，<code>missing_tokens</code> 占比稳定保持 <strong>0.0%</strong>，为 Prefix-Home 和 Hint 注入提供可靠前置条件。" },
+        { t: "预期收益：最大化零成本本地 L1 命中", d: "消除 <code>/render</code> 额外尾延迟并稳住 Radix Tree 匹配，64 卡本地 L1 命中率较默认路径提高 3.18–4.16 pp，TTFT P50 同步下降。" },
+        { t: "边界与代价：前缀键与引擎分词粒度差异", d: "本地哈希键基于请求消息结构构建，在特殊模板拼接或极短动态提示下可能与引擎精确 token 序列存在细微差异，需与 <code>cache_threshold=0.3</code> 及引擎侧块哈希校验协同使用。", cls: "b-amber" },
+        { t: "边界与代价：不替代引擎侧精确匹配", d: "Router 前缀树仅负责高概率导流，最终能否复用 KV 仍由引擎内精确块哈希与 PeerScheduler 决定。", cls: "b-amber" }
+      ],
+      tables: [
+        {
+          title: "表 1 · missing_tokens 退化修复与 64 卡本地 L1 命中实测对照",
+          headers: ["测试场景与配置", "missing_tokens", "本地 L1 命中", "共享 L2 命中", "总命中率", "TTFT P50 (ms)", "说明"],
+          numCols: [1, 2, 3, 4, 5],
+          rows: [
+            { cls: "row-bad", cells: ["32 卡基线（旧 /render，未开 scale-out）", { t: "100.0%", cls: "hl-red" }, "—", "—", "—", "—", "返回 HTTP 403，全退化为盲路由"] },
+            { cls: "row-bad", cells: ["32 卡高并发（旧 /render，5 s 超时）", { t: "45.6%", cls: "hl-amber" }, "—", "—", "—", "—", "高并发排队超时导致盲路由"] },
+            { cls: "row-hl", cells: ["32 卡启用 --local-prefix-keying", { t: "0.0%", cls: "hl-green" }, "—", "—", "—", "—", "完全消除 /render 依赖与超时"] },
+            { cells: ["64 卡 1P1D 默认 cache_aware（135G）", "—", "81.70%", "13.75%", "95.45%", "2,816", "无 Prefix-Home / 无本地键 / 无 Hint"] },
+            { cls: "row-hl", cells: ["64 卡本地键 + 归位 + Hint（135G）", { t: "0.0%", cls: "hl-green" }, { t: "84.88% (+3.18pp)", cls: "hl-green" }, { t: "4.26%", cls: "hl-green" }, "95.52%", { t: "2,706", cls: "hl-green" }, "本地命中与延迟双优"] },
+            { cls: "row-hl", cells: ["64 卡本地键 + 归位 + Hint（36G 低重放）", { t: "0.0%", cls: "hl-green" }, { t: "85.86% (+4.16pp)", cls: "hl-green" }, { t: "3.79%", cls: "hl-green" }, "95.40%", { t: "2,715", cls: "hl-green" }, "窄 L2 配额下 L1 进一步提升"] }
+          ]
+        }
+      ],
+      note: "<strong>协同提示：</strong><code>--local-prefix-keying</code> 是 HBM 池化路由链路的地基；只有在 <code>missing_tokens = 0.0%</code> 的前提下，Radix Tree 热点记录、<code>Prefix-Home</code> 归位和 <code>X-Peer-L1-Hint</code> 注入才能持续生效。"
     },
     {
       id: "cell",
-      tab: "4. 1024 卡 Soft Cell 跨域溢出",
-      title: "归属域 Cell-0 整域过载：请求溢出至 Cell-1，按策略限制跨域 Hint",
-      desc: "Router 通过两级 Rendezvous 哈希选择归属域和域内节点。归属域 Cell-0 的所有节点均满载时，请求自动溢出至 Cell-1 中有可用容量的 P2，避免因分域硬隔离而持续排队。--cross-cell-peer-l1-hint（默认 false）控制是否发送跨域 Hint，以限制跨域对端 HBM 读取对 RoCE 链路带宽的占用。",
-      metrics: ["域内 HCCS：允许基于 Hint 的对端 HBM 读取", "跨域 RoCE：默认不发送 Hint", "可用性：支持整域过载时跨域调度"],
-      payload: "# Cell-0 (P0, P1) 均满载 -> 请求溢出至 Cell-1 (P2)\nPOST http://prefill-2:19271/v1/chat/completions\n# --cross-cell-peer-l1-hint=false -> 不发送跨域 Hint\n# 若显式启用，仅在可复用块数 >= 阈值且通过限流校验时读取跨域对端 HBM",
-      p0Load: "load=24 (Cell-0 满载)", p1Load: "load=22 (Cell-0 满载)", p2Load: "load=3 (溢出目标)",
-      p0Style: "red", p1Style: "red", p2Style: "purple",
-      arrows: [
-        { d: "M 225 130 Q 430 285 725 190", color: "#7c3aed", label: "跨域溢出 → Cell-1 P2（默认无跨域 Hint）", lx: 365, ly: 266 }
-      ]
+      kicker: "核心机制 04",
+      tab: "1024 卡 Soft Cell 软分域",
+      scope: "仅展示：两级 Rendezvous、域内优先与跨域溢出",
+      title: "Soft Cell 两级软分域：域内 HCCS 优先归位与借读，整域拥塞自动跨域溢出",
+      desc: "面向百节点至 1024 卡超节点集群，硬分域（--pd-pair）在单域突发拥塞时会死等排队而邻域闲置。Soft Cell（cell.rs）采用两级 Rendezvous 哈希先选健康归属域、再选域内 Home：域内 HCCS 互联允许发 X-Peer-L1-Hint，整域过载时自动溢出至其他健康域，并默认抑制跨域 Hint 保护 RoCE 带宽。",
+      metrics: [
+        { t: "域内 HCCS：允许 Hint 对端命中", cls: "p-green" },
+        { t: "跨域 RoCE：默认抑制 Hint", cls: "p-amber" },
+        { t: "整域故障/过载：自动软溢出", cls: "p-blue" },
+        { t: "引擎侧：支持 probe_same_cell_only", cls: "p-blue" }
+      ],
+      payloadTitle: "Soft Cell 配置参数、两级选路与跨域门控逻辑",
+      payload: "# Router 可选软分域参数（未配置时自动退化为单级全局 Rendezvous）:\n" +
+        "--cell-group cell0=http://c0-p0:19271,http://c0-p1:19271\n" +
+        "--cell-group cell1=http://c1-p0:19271,http://c1-p1:19271\n" +
+        "--cross-cell-peer-l1-hint=false        # 默认关闭，限制跨机 RoCE 借读\n\n" +
+        "# cell.rs: two_level_prefix_home() & allows_peer_hint()\n" +
+        "# 1) 仅在至少含 1 个健康节点的 Cell 集合上执行 HRW -> Home Cell\n" +
+        "# 2) 在 Home Cell 内执行 HRW -> Prefix-Home 节点\n" +
+        "# 3) 整域过载 -> cell_spillover；若 cross_cell=false 则剥离 X-Peer-L1-Hint\n" +
+        "# 4) 引擎回退有界探测: probe_same_cell_only=True / probe_max_peers=K",
+      problems: [
+        "<strong>硬分域（<code>--pd-pair</code>）浪费空闲算力：</strong>在 1024 卡多超节点部署中，如果把集群切成互不连通的硬分域，某一个域遭遇突发热点时请求只能持续排队，而相邻域却有大量空闲 Prefill 与 HBM 资源。",
+        "<strong>完全扁平无分域导致跨域流量失控：</strong>如果把所有上百个节点打平成一个大池，频繁的跨超节点 Peer-L1 拉取与扇出探测会争抢跨机 RoCE 网络带宽，延迟与成本均不可控。",
+        "<strong>整域故障或失联时的可用性风险：</strong>需要确保当整个 Home Cell 的健康节点清零或全部过载时，流量能自动平滑迁出，而不是卡死或报错。"
+      ],
+      impl: [
+        "<strong>两级 Rendezvous 软分域（<code>router/src/policies/cell.rs</code>）：</strong><code>CellTopology::two_level_prefix_home()</code> 先在<strong>至少包含 1 个健康节点</strong>的 Cell 集合上做第一级 HRW 选出 <code>Home Cell</code>；再在该 Cell 内健康节点集合上做第二级 HRW 选出 <code>Prefix-Home</code> 节点。",
+        "<strong>域内优先泄压与整域软溢出（<code>cell_spillover</code>）：</strong>当 Home 过载或全局失衡时，优先检查同 Cell 内是否有节点满足负载条件（<code>cell_min &lt;= min_load + slack</code> 或未触发全局失衡）；仅当<strong>整个 Home Cell 均过载或不健康</strong>时，才溢出至全局最闲健康节点，并打点 <code>outcome='cell_spillover'</code>。",
+        "<strong>跨域 Hint 门控（<code>--cross-cell-peer-l1-hint</code>）：</strong>默认 <code>false</code>。<code>allows_peer_hint()</code> 对跨 Cell 提示返回 <code>false</code>（剥离请求头），确保跨机溢出请求不抢占 RoCE 带宽；显式开启时仍需满足引擎侧最小块门槛与限流。",
+        "<strong>多 DP 基础 URL 归一化匹配：</strong><code>cell_of_url()</code> 先查完整 URL，未命中时自动剥离 <code>@dp_rank</code> 查宿主机基础 URL，确保带 DP 后缀的多进程节点稳定归入正确 Cell。",
+        "<strong>引擎侧有界探测协同（<code>scheduler.py</code>）：</strong>即便无 Hint 触发回退探测，引擎侧也支持 <code>probe_same_cell_only</code>（过滤跨 Cell 远端 Peer）与 <code>probe_max_peers</code>（限制单次探测上限 K），将 1024 卡控制面开销封顶。"
+      ],
+      benefits: [
+        { t: "预期收益：兼顾 HCCS 带宽红利与全局可用性", d: "稳态流量留在高带宽低延迟的 HCCS 域内完成归位与对端 HBM 借读；极端热点或整域故障时自动溢出，避免死等排队。" },
+        { t: "预期收益：RoCE 链路可控且 100% 向后兼容", d: "新增字段均带 <code>#[serde(default)]</code> 并追加在参数末尾；不配置 <code>--cell-group</code> 时自动退化为单级全局 Rendezvous，零侵入。" },
+        { t: "验证状态：单测与域内已验证，跨域待压测", d: "Rust <code>cell.rs</code> 单测已覆盖两级归位、整域失联溢出、跨域 Hint 门控及 <code>@dp_rank</code> 映射；当前 64 卡单超节点域内 HCCS 借读实测中位带宽为 31.2–32.8 GB/s。", cls: "b-amber" },
+        { t: "边界与待办：1024 卡多超节点实机验收", d: "跨多个超节点的 RoCE <code>cell_spillover</code> 吞吐拐点与 <code>--cross-cell-peer-l1-hint=true</code> 的字节限流阈值，尚待大规模多域集群实机压测验证。", cls: "b-amber" }
+      ],
+      tables: [
+        {
+          title: "表 1 · 四种分域路由策略对比与当前验证状态",
+          headers: ["路由策略", "域内 HCCS 对端命中", "整域拥塞 / 故障溢出", "跨域 RoCE Hint 风险", "控制面探测规模", "验证状态"],
+          rows: [
+            { cells: ["无分域全局扁平池", "允许", "允许（全局平铺）", "高（无边界限制）", "O(N) 需靠 Hint 压制", "64 卡单超节点实测通过"] },
+            { cells: ["硬分域（--pd-pair）", "允许", { t: "不允许（易排队死等）", cls: "hl-amber" }, "无", "域内有界", "传统方案对照"] },
+            { cls: "row-hl", cells: ["Soft Cell（cross_cell=false，默认）", { t: "允许（优先）", cls: "hl-green" }, { t: "自动软溢出", cls: "hl-green" }, { t: "无（自动剥离）", cls: "hl-green" }, "域内有界（可限 top-K）", "单测 100% 通过；多域待压测"] },
+            { cells: ["Soft Cell（cross_cell=true，显式）", "允许（优先）", "自动软溢出", "受最小块数与限流约束", "域内优先 + 受控跨域", "单测 100% 通过；多域待压测"] }
+          ]
+        }
+      ],
+      note: "<strong>工程建议：</strong>在单超节点规模（如 32 卡 / 64 卡 HCCS 全互联）无需配置 <code>--cell-group</code>；扩展至多超节点（≥128 卡至 1024 卡）时启用 Soft Cell 并保持 <code>--cross-cell-peer-l1-hint=false</code> 作为安全默认。"
     },
     {
       id: "guard",
-      tab: "5. Hint 自指校验与 Decode 转发限制",
-      title: "Router 与引擎入口校验：移除自指 Hint、限制 Decode 转发并过滤无效请求头",
-      desc: "Router 在 target.url() 等于 hint 时移除对应请求头，向 Decode 转发请求时不附带 Hint。vLLM V1 OpenAI 接口入口忽略长度超过 512B 或包含不可打印字符的提示值。写入有效提示值时，保留 kv_transfer_params 中已有的字段及其取值。",
-      metrics: ["Decode 转发：不附带 Hint", "自指校验：target == hint -> drop", "入口校验：长度 <=512B 且字符均可打印"],
-      payload: "# Router 校验: hint == target -> 移除请求头; Decode 转发 -> 禁止注入\n# vLLM V1 入口校验:\nif raw_hint and len(raw_hint) <= 512 and raw_hint.isprintable():\n    kv_transfer_params.setdefault('peer_l1_hint', raw_hint)",
-      p0Load: "P0@0 (已移除自指 Hint)", p1Load: "Decode 集群 (无 Hint)", p2Load: "未触发额外探测",
-      p0Style: "blue", p1Style: "red", p2Style: "muted",
-      arrows: [
-        { d: "M 225 90 L 375 78", color: "#059669", label: "已移除自指 Hint", lx: 248, ly: 72 },
-        { d: "M 225 120 L 375 185", color: "#dc2626", label: "Decode 请求无 Hint", lx: 245, ly: 175 }
-      ]
+      kicker: "核心机制 05",
+      tab: "协议契约与自指校验",
+      scope: "仅展示：三端安全校验、URL 归一与可观测性",
+      title: "三端 X-Peer-L1-Hint 协议契约：自指拦截、Decode 禁注与双形态 URL 匹配",
+      desc: "从 vllm-router 发出、经 vLLM V1 OpenAI 入口透传，到 PeerScheduler 反向索引解析，每一端均部署独立安全护栏：禁止 Hint 指向目标自身或 Decode 集群，严格限制长度 ≤512B 与可打印字符，保留 @dp_rank 并兼容单节点自动发现的裸 host:port URL。",
+      metrics: [
+        { t: "64 卡路由报错：P=0 / D=0", cls: "p-green" },
+        { t: "自指 Hint / Decode 误注：0 次", cls: "p-green" },
+        { t: "入口校验：≤512 B 且 isprintable()", cls: "p-blue" },
+        { t: "Rust / PyO3 单测与 clippy：100%", cls: "p-green" }
+      ],
+      payloadTitle: "三端安全校验契约与 Prometheus 可观测指标",
+      payload: "# 1) Router (Rust) 发出前护栏:\n" +
+        "#    allows_peer_hint(): 空值 / picked_url == hint_url -> 剥离\n" +
+        "#    PD 分离转发 Decode 请求 -> 严格不注入 X-Peer-L1-Hint\n\n" +
+        "# 2) vLLM V1 OpenAI Entrypoint 入口透传:\n" +
+        "raw = raw_request.headers.get('x-peer-l1-hint', '').strip()\n" +
+        "if raw and len(raw) <= 512 and raw.isprintable():\n" +
+        "    kv_transfer_params.setdefault('peer_l1_hint', raw)  # 不覆盖已有值\n\n" +
+        "# 3) PeerScheduler 反向索引与双形态 URL 解析:\n" +
+        "#    peer_http_urls 静态配置 + handshake 动态通告 (http_url + dp_rank)\n" +
+        "#    normalize_peer_http_url() 保留 @dp_rank；resolve_peer_hints() 支持裸 host:port\n\n" +
+        "# 核心可观测指标:\n" +
+        "#   Router: vllm_router_peer_l1_hint_emitted_total{stage,policy,reason}\n" +
+        "#           vllm_router_prefix_home_decisions_total{stage,outcome}\n" +
+        "#   Engine: peer_l1_hint_probe_total / _hit / _fanout_skipped",
+      problems: [
+        "<strong>自指探测与 Decode 误触发：</strong>若 Router 未校验目标与提示是否相同，可能导致节点向自身发起无效探测死循环；若向 Decode 集群注入 Hint，则会误触发 Decode 端的跨节点拉取逻辑。",
+        "<strong>不可信请求头注入风险：</strong><code>X-Peer-L1-Hint</code> 经 HTTP Header 传入，若不做长度、空白与控制字符过滤，或错误覆盖了 <code>kv_transfer_params</code> 中的既有字段，存在日志污染与协议篡改风险。",
+        "<strong>DP&gt;1 与自动发现两种部署形态的 URL 失配：</strong>多 DP 共享宿主机端口时若丢失 <code>@dp_rank</code> 会错配探测地址；而在每节点 1 引擎自动发现（裸 <code>host:port</code>）部署下，过于死板的精确字符串匹配又会让 Hint 解析落空。"
+      ],
+      impl: [
+        "<strong>发出端校验（<code>vllm-router</code>）：</strong>转发前调用 <code>cell_topology.filter_peer_hint(picked_url, raw_hint)</code>，严格剔除空值与 <code>picked_url == hint_url</code> 的自指提示；两条 Prefill 链路（顺序与并发）及 Regular 混布链路均受控于 <code>--enable-peer-l1-hint</code>，向 Decode 节点转发时严禁注入。",
+        "<strong>入口透传校验（<code>vLLM V1 Core</code>）：</strong>在 <code>chat_completion</code> 与 <code>completion</code> 的路由与服务入口读取 <code>x-peer-l1-hint</code>，执行 <code>strip()</code>、<code>len &lt;= 512</code> 及 <code>isprintable()</code> 校验；通过后使用 <code>setdefault('peer_l1_hint', raw)</code> 写入（不覆盖已有键值）。缺失该头时不创建字典，零额外内存开销。",
+        "<strong>消费端反向索引与双形态解析（<code>PeerScheduler</code>）：</strong>同时支持 <code>peer_http_urls</code> 静态映射与 <code>announce_handshake()</code> 动态通告反向索引。<code>normalize_peer_http_url()</code> 保留 <code>@dp_rank</code> 确保 DP&gt;1 精准命中；<code>resolve_peer_hints()</code> 同步兼容裸 <code>host:port</code> 提示（64 卡自动发现 1-engine-per-node 形态）。",
+        "<strong>故障与冷却隔离：</strong>解析后若发现目标 endpoint 为本端、不在线或处于冷却窗口（<code>_is_endpoint_cooled_down</code>），立即过滤跳过；任何查找异常均捕获记录并回退本地重算或常规探测，确保零请求失败。",
+        "<strong>全链路 Prometheus 打点：</strong>Router 侧按 <code>stage / policy / reason</code> 细分暴露 Hint 发出、归位与退化指标；引擎侧通过 <code>consume_prom_deltas()</code> 跨进程汇总单播探测、命中与跳过广播计数。"
+      ],
+      benefits: [
+        { t: "预期收益：协议边界安全与零静默错配", d: "三端各自校验形成纵深防护，杜绝自指循环、Decode 误触发、畸形头注入和 DP 端口混淆。" },
+        { t: "预期收益：异常无感回退保障可用性", d: "Hint 作为纯性能优化提示（Best-Effort），任何解析失败、对端超时或版本不兼容均无缝退回常规探测或共享 L2。" },
+        { t: "边界与代价：双端 URL 约定需保持一致", d: "若采用静态 <code>peer_http_urls</code> 映射，必须与 Router 注册的 worker URL 保持同一规范（均带 <code>@dp_rank</code> 或均为裸 <code>host:port</code>），推荐优先核验握手自动通告结果。", cls: "b-amber" },
+        { t: "边界与代价：观测指标依赖抓取间隔", d: "线上压测需同时采集 Router <code>:29000/metrics</code> 与各 P 引擎 <code>/metrics</code>，才能完整对齐发出量与跳过广播量。", cls: "b-amber" }
+      ],
+      tables: [
+        {
+          title: "表 1 · 六项三端安全契约与实测门禁验证结果",
+          headers: ["契约项", "执行位置", "校验 / 处理规则", "验证结果"],
+          rows: [
+            { cls: "row-hl", cells: ["禁止自指 Hint", "vllm-router (Rust)", "picked_url == hint_url 时剥离请求头", { t: "实测自指 0 次", cls: "hl-green" }] },
+            { cls: "row-hl", cells: ["禁止向 Decode 注入", "vllm-router (PD 路径)", "Decode 请求路径不附带 X-Peer-L1-Hint", { t: "Decode 误触发 0 次", cls: "hl-green" }] },
+            { cells: ["请求头格式校验", "vLLM V1 OpenAI 入口", "strip() + 0 < len <= 512 + isprintable() + setdefault", "单测与全栈压测通过"] },
+            { cells: ["多 DP @dp_rank 保留", "PeerScheduler", "normalize_peer_http_url() 严格保留 @dp_rank", "多 DP 精准匹配验证通过"] },
+            { cells: ["裸 host:port 自动发现", "PeerScheduler", "resolve_peer_hints() 匹配 1-engine-per-node P URL", "64 卡 4×8 卡 P DP4 实测通过"] },
+            { cls: "row-hl", cells: ["稳态错误率与代码门禁", "全链路（Router + P + D）", "冷却过滤 + 异常捕获回退本地重算", { t: "router_p_errs=0 / d_errs=0", cls: "hl-green" }] }
+          ]
+        }
+      ],
+      note: "<strong>稳定性实测：</strong>在 64 卡 135G 与 36G 全系列稳态压测（单轮超过 8,200 条完成请求）中，<code>router_p_errs</code> 与 <code>router_d_errs</code> 均为 <strong>0</strong>；<code>vllm-router</code> 的 Rust 与 PyO3 单测及 <code>clippy -D warnings</code> 全部通过。"
     }
   ];
 
-  var COLORS = {
-    blue: { fill: "rgba(37,99,235,0.12)", stroke: "#2563eb" },
-    green: { fill: "rgba(5,150,105,0.14)", stroke: "#059669" },
-    amber: { fill: "rgba(217,119,6,0.14)", stroke: "#d97706" },
-    purple: { fill: "rgba(124,58,237,0.14)", stroke: "#7c3aed" },
-    red: { fill: "rgba(220,38,38,0.14)", stroke: "#dc2626" },
-    muted: { fill: "rgba(148,163,184,0.10)", stroke: "#64748b" }
-  };
+  function defsArrow() {
+    return '<defs>' +
+      '<marker id="aBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/></marker>' +
+      '<marker id="aGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#059669"/></marker>' +
+      '<marker id="aAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#d97706"/></marker>' +
+      '<marker id="aPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7c3aed"/></marker>' +
+      '<marker id="aRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#dc2626"/></marker>' +
+      '<marker id="aCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>' +
+      '</defs>';
+  }
+
+  function boxSvg(x, y, w, h, stroke, fill, title, lines, titleCol) {
+    var out = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="11" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.9"/>';
+    out += '<text x="' + (x + 14) + '" y="' + (y + 24) + '" fill="' + (titleCol || stroke) + '" font-size="12.8" font-weight="700">' + esc(title) + '</text>';
+    lines.forEach(function(ln, i) {
+      out += '<text x="' + (x + 14) + '" y="' + (y + 44 + i * 18) + '" fill="' + (ln.c || "currentColor") + '" font-size="' + (ln.s || "11.2") + '" font-weight="' + (ln.w || "400") + '">' + esc(ln.t) + '</text>';
+    });
+    return out;
+  }
+
+  function renderSvg(sc) {
+    if (sc.id === "shed") {
+      return defsArrow() +
+        boxSvg(22, 46, 214, 152, "#2563eb", "rgba(37,99,235,0.10)", "vllm-router (Rust)", [
+          { t: "3 类 Hint 注入原因：", w: "700", c: "#2563eb" },
+          { t: "• load_imbalance（失衡改派）" },
+          { t: "• prefix_home_overload（泄压）" },
+          { t: "• prefix_home_warm_peer（回拉）" },
+          { t: "• 纯冷未命中抑制发 Hint", c: "#64748b" },
+          { t: "P0 过载 → 改派至空闲 P1", c: "#d97706", w: "700" }
+        ]) +
+        boxSvg(320, 26, 224, 92, "#d97706", "rgba(217,119,6,0.12)", "Prefill P0（热副本持有者）", [
+          { t: "负载过载（触发泄压）", c: "#d97706", w: "700" },
+          { t: "HBM 驻留目标长前缀 KV" },
+          { t: "响应单播 probe + HCCS DMA" }
+        ]) +
+        boxSvg(320, 146, 250, 118, "#059669", "rgba(5,150,105,0.11)", "Prefill P1（vLLM V1 + PeerScheduler）", [
+          { t: "入口校验 → kv_transfer_params['peer_l1_hint']" },
+          { t: "Phase A1: resolve_peer_hints() → 1 次单播", w: "700", c: "#059669" },
+          { t: "h_len >= min_blocks 且 coverage 达标" },
+          { t: "→ hint_skip_fanout=True（跳过全集群广播）", w: "700", c: "#059669" }
+        ]) +
+        boxSvg(650, 26, 264, 92, "#059669", "rgba(5,150,105,0.08)", "其余 Peer（P2 / P3 ... P127）", [
+          { t: "跳过全量扇出探测（0 RPC）", c: "#059669", w: "700" },
+          { t: "64 卡专项实测跳过率：100%" },
+          { t: "（52/52 与 131/131）", c: "#64748b" }
+        ]) +
+        boxSvg(650, 146, 264, 118, "#0891b2", "rgba(8,145,178,0.09)", "未命中 / 缺失 Hint 四级回退链", [
+          { t: "1. PlacementTable Top-2（仅 Full）" },
+          { t: "2. O(1) 冷未命中 0 RPC 跳过" },
+          { t: "3. 1.5 s 短 TTL 负缓存（变动即失效）" },
+          { t: "4. 50 ms 内联等待预算 → 常规/L2 回源" }
+        ]) +
+        '<path d="M 236 142 L 318 190" fill="none" stroke="#2563eb" stroke-width="2.8" class="flow" marker-end="url(#aBlue)"/>' +
+        '<text x="234" y="132" fill="#2563eb" font-size="10.8" font-weight="700">X-Peer-L1-Hint: P0</text>' +
+        '<path d="M 432 146 L 432 120" fill="none" stroke="#d97706" stroke-width="2.8" class="flow" marker-end="url(#aAmber)"/>' +
+        '<text x="442" y="137" fill="#d97706" font-size="10.8" font-weight="700">1 次单播 + HCCS DMA (31–33 GB/s)</text>' +
+        '<path d="M 544 72 L 648 72" fill="none" stroke="#059669" stroke-width="2.2" stroke-dasharray="5 5" opacity="0.55" marker-end="url(#aGreen)"/>' +
+        '<text x="556" y="64" fill="#059669" font-size="10.5" font-weight="700">跳过广播</text>' +
+        '<path d="M 570 205 L 648 205" fill="none" stroke="#0891b2" stroke-width="2.2" stroke-dasharray="5 4" marker-end="url(#aCyan)"/>' +
+        '<text x="576" y="196" fill="#0891b2" font-size="10.5" font-weight="700">未命中回退</text>' +
+        '<rect x="22" y="286" width="892" height="52" rx="10" fill="rgba(5,150,105,0.09)" stroke="#059669" stroke-width="1.2"/>' +
+        '<text x="40" y="308" fill="#059669" font-size="11.6" font-weight="700">实测收益摘要（64 卡 4×8 卡 P DP4 + 32 卡 D DP8，240 并发请求数）：</text>' +
+        '<text x="40" y="326" fill="currentColor" font-size="11.4">Peer-L1 命中 5.75%–6.39% · 共享 L2 命中 13.75% → 3.79%–4.26%（-69.0%~-69.7%） · 真实 RPC 仅 0.157–0.173 次/req · L2 峰值 -25.7%~-36.1%</text>';
+    }
+
+    if (sc.id === "home") {
+      return defsArrow() +
+        boxSvg(22, 66, 178, 108, "#2563eb", "rgba(37,99,235,0.10)", "冷前缀输入", [
+          { t: "credited_tokens == 0" },
+          { t: "取前 256 个 token" },
+          { t: "（--prefix-home-tokens）" },
+          { t: "按请求数计载 (unit=0)", c: "#2563eb", w: "700" }
+        ]) +
+        boxSvg(242, 66, 198, 108, "#7c3aed", "rgba(124,58,237,0.10)", "Rendezvous HRW", [
+          { t: "确定性选出归属节点" },
+          { t: "Home = P0", w: "700", c: "#7c3aed" },
+          { t: "全局失衡判断：" },
+          { t: "max-min > 64 且 > 1.5×min", c: "#64748b", s: "10.6" }
+        ]) +
+        '<polygon points="562,56 672,120 562,184 452,120" fill="rgba(217,119,6,0.11)" stroke="#d97706" stroke-width="2"/>' +
+        '<text x="562" y="112" text-anchor="middle" fill="#d97706" font-size="11.2" font-weight="700">load(P0) ≤</text>' +
+        '<text x="562" y="128" text-anchor="middle" fill="#d97706" font-size="11.2" font-weight="700">min + slack (4) ?</text>' +
+        boxSvg(712, 24, 204, 88, "#059669", "rgba(5,150,105,0.12)", "归位 → P0 (pinned)", [
+          { t: "收敛冷前缀，降低重复" },
+          { t: "若他处更热，附带" },
+          { t: "prefix_home_warm_peer", c: "#059669", w: "700", s: "10.6" }
+        ]) +
+        boxSvg(712, 134, 204, 88, "#d97706", "rgba(217,119,6,0.12)", "泄压 → 最闲 P1 (shed)", [
+          { t: "防单节点队列堆积" },
+          { t: "注入 X-Peer-L1-Hint: P0" },
+          { t: "(仅 P0 有缓存时发送)", c: "#64748b", s: "10.6" }
+        ]) +
+        boxSvg(22, 224, 650, 98, "#0891b2", "rgba(8,145,178,0.09)", "Decode 端解耦原则（--decode-policy round_robin --session-affinity off）", [
+          { t: "Prefix-Home 仅作用于 Prefill 侧：提高 L1（81.70% → 85.86%）并收敛写入", w: "700", c: "#0891b2" },
+          { t: "Decode 侧保持无亲和轮询：消除单实例热点堆积，守住 ITL P99 尾延迟稳定性" },
+          { t: "对照教训（56 卡 3P1D）：硬会话亲和无泄压时，ITL P99 由 20.25 ms 恶化至 31.74 ms（+56.77%）", c: "#dc2626" }
+        ]) +
+        boxSvg(712, 244, 204, 78, "#dc2626", "rgba(220,38,38,0.08)", "参数反例警示", [
+          { t: "unit=16384 → RPS -21.5%", c: "#dc2626", w: "700" },
+          { t: "bal_abs=6  → RPS -6.0%", c: "#d97706" },
+          { t: "slack=8    → P 偏斜 37.0%", c: "#dc2626" }
+        ]) +
+        '<path d="M 200 120 L 240 120" fill="none" stroke="#2563eb" stroke-width="2.6" class="flow" marker-end="url(#aBlue)"/>' +
+        '<path d="M 440 120 L 450 120" fill="none" stroke="#7c3aed" stroke-width="2.6" marker-end="url(#aPurple)"/>' +
+        '<path d="M 636 96 L 710 68" fill="none" stroke="#059669" stroke-width="2.6" class="flow" marker-end="url(#aGreen)"/>' +
+        '<text x="652" y="72" fill="#059669" font-size="11" font-weight="700">是</text>' +
+        '<path d="M 636 144 L 710 176" fill="none" stroke="#d97706" stroke-width="2.6" class="flow" marker-end="url(#aAmber)"/>' +
+        '<text x="650" y="176" fill="#d97706" font-size="11" font-weight="700">否</text>';
+    }
+
+    if (sc.id === "hit") {
+      return defsArrow() +
+        '<rect x="22" y="24" width="892" height="106" rx="11" fill="rgba(220,38,38,0.06)" stroke="#dc2626" stroke-dasharray="6 4" stroke-width="1.4"/>' +
+        '<text x="38" y="46" fill="#dc2626" font-size="12" font-weight="700">旧路径（已弃用）：HTTP 调用 /v1/chat/completions/render 获取 token 序列</text>' +
+        boxSvg(40, 58, 224, 58, "#dc2626", "rgba(255,255,255,0.65)", "Prefill /render 接口", [
+          { t: "未开 scale-out 返回 403 / 5 s 超时", s: "10.6", c: "#dc2626" }
+        ]) +
+        boxSvg(342, 58, 240, 58, "#dc2626", "rgba(255,255,255,0.65)", "outcome = missing_tokens", [
+          { t: "32 卡高压退化 45.6%（最高 100%）", s: "10.6", c: "#dc2626" }
+        ]) +
+        boxSvg(660, 58, 232, 58, "#64748b", "rgba(255,255,255,0.65)", "退化为盲 least_loaded", [
+          { t: "丢失本地 HBM 命中 · 推高 L2 回源", s: "10.6", c: "#475569" }
+        ]) +
+        '<path d="M 264 87 L 340 87" fill="none" stroke="#dc2626" stroke-width="2.2" marker-end="url(#aRed)"/>' +
+        '<path d="M 582 87 L 658 87" fill="none" stroke="#dc2626" stroke-width="2.2" marker-end="url(#aRed)"/>' +
+
+        '<rect x="22" y="152" width="892" height="178" rx="11" fill="rgba(5,150,105,0.06)" stroke="#059669" stroke-width="1.8"/>' +
+        '<text x="38" y="176" fill="#059669" font-size="12.2" font-weight="700">新路径（生产默认）：--local-prefix-keying 零 RPC 本地前缀键 + 部分候选容忍</text>' +
+        boxSvg(40, 194, 238, 114, "#2563eb", "rgba(37,99,235,0.11)", "Rust 本地确定性前缀键", [
+          { t: "直接基于消息结构生成哈希键" },
+          { t: "0 次 /render HTTP RPC", w: "700", c: "#2563eb" },
+          { t: "回退超时放宽至 30,000 ms" },
+          { t: "missing_tokens = 0.0%", w: "700", c: "#059669" }
+        ]) +
+        boxSvg(342, 194, 250, 114, "#0891b2", "rgba(8,145,178,0.10)", "Radix Tree + shared_keys 容忍", [
+          { t: "全局未失衡且" },
+          { t: "best_rate > cache_threshold (0.3)", w: "700", c: "#0891b2" },
+          { t: "局部候选失败时复用同构" },
+          { t: "model_keys，不整单放弃匹配" }
+        ]) +
+        boxSvg(656, 194, 238, 114, "#059669", "rgba(5,150,105,0.13)", "直派 P0（prefix_hit）", [
+          { t: "直接复用本地 HBM KV", w: "700", c: "#059669" },
+          { t: "不注入 X-Peer-L1-Hint" },
+          { t: "跨节点 RPC / DMA：0 B" },
+          { t: "64 卡 L1: 81.7% → 84.9%–85.9%" }
+        ]) +
+        '<path d="M 278 251 L 340 251" fill="none" stroke="#2563eb" stroke-width="2.8" class="flow" marker-end="url(#aBlue)"/>' +
+        '<path d="M 592 251 L 654 251" fill="none" stroke="#059669" stroke-width="2.8" class="flow" marker-end="url(#aGreen)"/>';
+    }
+
+    if (sc.id === "cell") {
+      return defsArrow() +
+        boxSvg(22, 108, 198, 126, "#2563eb", "rgba(37,99,235,0.10)", "两级 Rendezvous 路由", [
+          { t: "1) Prefix → Home Cell" },
+          { t: "   (仅选含健康节点域)" },
+          { t: "2) Cell 内 → Home (P0)" },
+          { t: "cell_of_url 自动去 @dp" },
+          { t: "未配分域则退化单级", c: "#64748b", s: "10.6" }
+        ]) +
+        '<rect x="276" y="24" width="332" height="292" rx="12" fill="rgba(5,150,105,0.05)" stroke="#059669" stroke-dasharray="6 4" stroke-width="1.6"/>' +
+        '<text x="292" y="46" fill="#059669" font-size="11.6" font-weight="700">Home Cell: Cell-0（域内高带宽 HCCS 互联）</text>' +
+        boxSvg(296, 62, 290, 96, "#d97706", "rgba(217,119,6,0.12)", "Prefill P0（Cell-0 Home）", [
+          { t: "常规态：直接归位 / 本地命中", c: "#059669" },
+          { t: "拥塞态：优先在 Cell-0 内泄压", c: "#d97706", w: "700" },
+          { t: "域内允许 X-Peer-L1-Hint" }
+        ]) +
+        boxSvg(296, 186, 290, 108, "#059669", "rgba(5,150,105,0.12)", "Prefill P1（Cell-0 域内泄压）", [
+          { t: "cell_min <= min + slack 时命中" },
+          { t: "同域 allows_peer_hint() == true", w: "700", c: "#059669" },
+          { t: "走域内 HCCS DMA 借读 P0 HBM" },
+          { t: "（64 卡实测中位 31.2–32.8 GB/s）", c: "#64748b", s: "10.5" }
+        ]) +
+        '<rect x="668" y="88" width="248" height="228" rx="12" fill="rgba(124,58,237,0.05)" stroke="#7c3aed" stroke-dasharray="6 4" stroke-width="1.6"/>' +
+        '<text x="684" y="110" fill="#7c3aed" font-size="11.6" font-weight="700">邻域: Cell-1（跨域 RoCE）</text>' +
+        boxSvg(688, 130, 208, 164, "#7c3aed", "rgba(124,58,237,0.11)", "Prefill P2（软溢出目标）", [
+          { t: "仅在 Cell-0 整域过载或" },
+          { t: "无健康节点时触发溢出" },
+          { t: "outcome = cell_spillover", w: "700", c: "#7c3aed", s: "10.5" },
+          { t: "cross_cell_hint = false", c: "#dc2626", w: "700", s: "10.5" },
+          { t: "→ 默认剥离跨域 Hint" },
+          { t: "→ 保护 RoCE 网络带宽" }
+        ]) +
+        '<path d="M 220 144 L 294 112" fill="none" stroke="#2563eb" stroke-width="2.6" class="flow" marker-end="url(#aBlue)"/>' +
+        '<path d="M 441 158 L 441 184" fill="none" stroke="#059669" stroke-width="2.6" class="flow" marker-end="url(#aGreen)"/>' +
+        '<text x="450" y="175" fill="#059669" font-size="10.4" font-weight="700">域内泄压 + Hint</text>' +
+        '<path d="M 586 112 Q 638 112 686 176" fill="none" stroke="#7c3aed" stroke-width="2.6" class="flow" marker-end="url(#aPurple)"/>' +
+        '<text x="606" y="76" fill="#7c3aed" font-size="10.4" font-weight="700">整域过载/失联</text>' +
+        '<text x="606" y="90" fill="#dc2626" font-size="10.2" font-weight="700">（默认无跨域 Hint）</text>' +
+        '<text x="24" y="344" fill="#64748b" font-size="10.9">引擎回退探测协同：probe_same_cell_only 过滤跨 Cell Peer，probe_max_peers 将 1024 卡无 Hint 扇出封顶。</text>';
+    }
+
+    // guard
+    return defsArrow() +
+      boxSvg(22, 42, 268, 224, "#2563eb", "rgba(37,99,235,0.10)", "1. Router 发出端（Rust）", [
+        { t: "filter_peer_hint() 护栏：", w: "700", c: "#2563eb" },
+        { t: "• 空值 / picked_url == hint_url" },
+        { t: "  → 严格剥离（防自指循环）", c: "#059669" },
+        { t: "• PD 分离转发 Decode 请求" },
+        { t: "  → 严禁注入请求头", c: "#dc2626" },
+        { t: "• 覆盖 Prefill 顺序/并发与混布" },
+        { t: "• 打点 reason 标签：" },
+        { t: "  imbalance / overload / warm_peer", c: "#64748b", s: "10.5" }
+      ]) +
+      boxSvg(338, 42, 264, 224, "#0891b2", "rgba(8,145,178,0.10)", "2. vLLM V1 OpenAI 入口", [
+        { t: "chat_completion / completion 校验：", w: "700", c: "#0891b2" },
+        { t: "• 读取 Header: x-peer-l1-hint" },
+        { t: "• strip() 去除首尾空白" },
+        { t: "• 长度限制：0 < len <= 512 B" },
+        { t: "• 字符限制：raw.isprintable()" },
+        { t: "• setdefault() 写入 kv_transfer_params" },
+        { t: "  （不覆盖既有字段）", c: "#64748b" },
+        { t: "• 缺失 Header 时零字典分配开销", c: "#059669" }
+      ]) +
+      boxSvg(650, 42, 268, 224, "#059669", "rgba(5,150,105,0.10)", "3. PeerScheduler 消费端", [
+        { t: "反向索引与双形态 URL 解析：", w: "700", c: "#059669" },
+        { t: "• peer_http_urls 静态配置" },
+        { t: "• announce_handshake() 动态通告" },
+        { t: "• normalize_peer_http_url 保留 @dp" },
+        { t: "• resolve_peer_hints 兼容裸 host:port" },
+        { t: "• 过滤本端、失联与冷却 endpoint" },
+        { t: "• 异常捕获回退常规探测/本地重算" },
+        { t: "• 汇总 hint_probe / hit / skipped", c: "#64748b", s: "10.5" }
+      ]) +
+      '<path d="M 290 154 L 336 154" fill="none" stroke="#2563eb" stroke-width="2.8" class="flow" marker-end="url(#aBlue)"/>' +
+      '<text x="294" y="142" fill="#2563eb" font-size="10.2" font-weight="700">HTTP</text>' +
+      '<path d="M 602 154 L 648 154" fill="none" stroke="#0891b2" stroke-width="2.8" class="flow" marker-end="url(#aCyan)"/>' +
+      '<text x="606" y="142" fill="#0891b2" font-size="10.2" font-weight="700">dict</text>' +
+      '<rect x="22" y="288" width="896" height="48" rx="10" fill="rgba(5,150,105,0.09)" stroke="#059669" stroke-width="1.2"/>' +
+      '<text x="40" y="317" fill="#059669" font-size="11.6" font-weight="700">实测门禁结果：64 卡 135G 与 36G 全系列稳态压测（单轮 8,200+ 请求）router_p_errs = 0 · router_d_errs = 0 · 自指与 Decode 误注均为 0 次 · 单测与 clippy 100% 通过</text>';
+  }
 
   var tabsEl = document.getElementById("tabs");
   var svgEl = document.getElementById("svg");
+  var detailEl = document.getElementById("detailPanel");
   var activeIdx = 0;
 
   function render() {
@@ -238,55 +737,47 @@
     SCENARIOS.forEach(function(item, i) {
       var b = document.createElement("button");
       b.type = "button";
-      b.className = "btn" + (i === activeIdx ? " active" : "");
-      b.textContent = item.tab;
+      b.className = "tab-btn" + (i === activeIdx ? " active" : "");
+      b.innerHTML = '<span class="t-k">' + esc(item.kicker) + '</span><span class="t-t">' + esc(item.tab) + '</span>';
       b.addEventListener("click", function() { activeIdx = i; render(); });
       tabsEl.appendChild(b);
     });
 
-    var c0 = COLORS[sc.p0Style], c1 = COLORS[sc.p1Style], c2 = COLORS[sc.p2Style];
-    var arrowSvg = sc.arrows.map(function(a) {
-      var op = a.faint ? ' opacity="0.45"' : '';
-      var cls = a.dashed === false ? '' : ' class="flow"';
-      return '<path d="' + a.d + '" fill="none" stroke="' + a.color + '" stroke-width="3"' + cls + op + ' marker-end="url(#arr)"/>' +
-             '<text x="' + a.lx + '" y="' + a.ly + '" fill="' + a.color + '" font-size="11.5" font-weight="700">' + a.label + '</text>';
-    }).join("");
-
-    svgEl.innerHTML =
-      '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs>' +
-      '<rect x="20" y="55" width="205" height="125" rx="12" fill="rgba(37,99,235,0.12)" stroke="#2563eb" stroke-width="2"/>' +
-      '<text x="36" y="84" fill="currentColor" font-size="14" font-weight="700">vllm-router (Rust)</text>' +
-      '<text x="36" y="106" fill="#64748b" font-size="11.5">• --local-prefix-keying (0 RPC)</text>' +
-      '<text x="36" y="126" fill="#64748b" font-size="11.5">• Radix Tree + Prefix-Home</text>' +
-      '<text x="36" y="146" fill="#64748b" font-size="11.5">• Soft Cell 两级 Rendezvous</text>' +
-      '<text x="36" y="166" fill="#2563eb" font-size="11.5" font-weight="700">• 按需注入 X-Peer-L1-Hint</text>' +
-
-      '<rect x="355" y="16" width="278" height="225" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
-      '<text x="368" y="34" fill="#64748b" font-size="11" font-weight="700">Cell-0（域内 HCCS）</text>' +
-
-      '<rect x="375" y="46" width="240" height="60" rx="10" fill="' + c0.fill + '" stroke="' + c0.stroke + '" stroke-width="2"/>' +
-      '<text x="392" y="72" fill="currentColor" font-size="13.5" font-weight="700">Prefill P0@0 (:19271@0)</text>' +
-      '<text x="392" y="92" fill="' + c0.stroke + '" font-size="11.5" font-weight="700">' + sc.p0Load + '</text>' +
-
-      '<rect x="375" y="152" width="240" height="68" rx="10" fill="' + c1.fill + '" stroke="' + c1.stroke + '" stroke-width="2"/>' +
-      '<text x="392" y="178" fill="currentColor" font-size="13.5" font-weight="700">' + (sc.id === "guard" ? "Decode 集群 (D0..D7)" : "Prefill P1@1 (:19271@1)") + '</text>' +
-      '<text x="392" y="198" fill="' + c1.stroke + '" font-size="11.5" font-weight="700">' + sc.p1Load + '</text>' +
-
-      '<rect x="705" y="110" width="195" height="130" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>' +
-      '<text x="718" y="128" fill="#64748b" font-size="11" font-weight="700">Cell-1（跨域 RoCE）</text>' +
-      '<rect x="725" y="148" width="156" height="72" rx="10" fill="' + c2.fill + '" stroke="' + c2.stroke + '" stroke-width="2"/>' +
-      '<text x="738" y="176" fill="currentColor" font-size="13" font-weight="700">Prefill P2@0</text>' +
-      '<text x="738" y="196" fill="' + c2.stroke + '" font-size="11.5" font-weight="700">' + sc.p2Load + '</text>' +
-
-      arrowSvg +
-      '<text x="20" y="310" fill="#64748b" font-size="11.5">URL 规范化时，normalize_peer_http_url 保留 @dp_rank，确保 Router 的 worker.url() 与 PeerScheduler 反向索引匹配。</text>';
-
+    svgEl.innerHTML = renderSvg(sc);
     document.getElementById("scTitle").textContent = sc.title;
     document.getElementById("scDesc").textContent = sc.desc;
+    document.getElementById("scPayloadTitle").textContent = sc.payloadTitle;
     document.getElementById("scPayload").textContent = sc.payload;
     document.getElementById("scMetrics").innerHTML = sc.metrics.map(function(m) {
-      return '<span class="pill">' + m + '</span>';
+      return '<span class="pill ' + esc(m.cls || "") + '">' + esc(m.t) + '</span>';
     }).join("");
+
+    var prevBtn = activeIdx > 0
+      ? '<button type="button" class="btn" id="prevTabBtn">← 上一页签：' + esc(SCENARIOS[activeIdx - 1].tab) + '</button>'
+      : '<span></span>';
+    var nextBtn = activeIdx < SCENARIOS.length - 1
+      ? '<button type="button" class="btn active" id="nextTabBtn">下一页签：' + esc(SCENARIOS[activeIdx + 1].tab) + ' →</button>'
+      : '<a class="btn active" href="02_exclusive_gc.html">进入下一篇：02 Exclusive 与三层水位 →</a>';
+
+    detailEl.innerHTML =
+      '<div class="prose-head"><h2>' + esc(sc.kicker) + ' · ' + esc(sc.tab) + '</h2><span class="scope-badge">' + esc(sc.scope) + '</span></div>' +
+      '<h3><span class="sec-num">1</span>解决的核心问题</h3>' +
+      '<ul>' + sc.problems.map(function(p) { return '<li>' + p + '</li>'; }).join("") + '</ul>' +
+      '<h3><span class="sec-num">2</span>最新工程实现细节</h3>' +
+      '<ol>' + sc.impl.map(function(it) { return '<li>' + it + '</li>'; }).join("") + '</ol>' +
+      '<h3><span class="sec-num">3</span>预期收益与边界约束</h3>' +
+      '<div class="gain-grid">' + sc.benefits.map(function(bn) {
+        return '<div class="gain-box' + (bn.cls ? " " + bn.cls : "") + '"><strong>' + esc(bn.t) + '</strong>' + bn.d + '</div>';
+      }).join("") + '</div>' +
+      '<h3><span class="sec-num">4</span>历史消融与实测验证数据</h3>' +
+      sc.tables.map(renderTableHtml).join("") +
+      '<div class="note">' + sc.note + '</div>' +
+      '<div class="tab-pager">' + prevBtn + nextBtn + '</div>';
+
+    var pb = document.getElementById("prevTabBtn");
+    if (pb) pb.addEventListener("click", function() { activeIdx--; render(); });
+    var nb = document.getElementById("nextTabBtn");
+    if (nb) nb.addEventListener("click", function() { activeIdx++; render(); });
   }
 
   render();
